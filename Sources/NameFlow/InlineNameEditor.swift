@@ -1,0 +1,145 @@
+import AppKit
+import SwiftUI
+
+/// A native text editor keeps macOS selection, input methods and text shortcuts intact.
+struct InlineNameEditor: NSViewRepresentable {
+    let stem: String
+    let enabled: Bool
+    let onChange: (String) -> Void
+    let onUndo: () -> Void
+    let onFind: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NameEditorScrollView {
+        let scroll = NameEditorScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
+        let editor = NameTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 27))
+        editor.isRichText = false
+        editor.importsGraphics = false
+        editor.allowsUndo = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isContinuousSpellCheckingEnabled = false
+        editor.drawsBackground = false
+        editor.font = .systemFont(ofSize: NSFont.systemFontSize)
+        editor.textColor = .labelColor
+        editor.textContainerInset = NSSize(width: 0, height: 4)
+        editor.isVerticallyResizable = false
+        editor.isHorizontallyResizable = true
+        editor.autoresizingMask = [.height]
+        editor.textContainer?.widthTracksTextView = false
+        editor.textContainer?.containerSize = NSSize(width: 100_000, height: 27)
+        editor.textContainer?.lineBreakMode = .byClipping
+        editor.delegate = context.coordinator
+        editor.string = stem
+        editor.setAccessibilityLabel(L("바뀔 이름"))
+        scroll.documentView = editor
+        update(scroll, context: context)
+        return scroll
+    }
+    func updateNSView(_ scroll: NameEditorScrollView, context: Context) { update(scroll, context: context) }
+    private func update(_ scroll: NameEditorScrollView, context: Context) {
+        context.coordinator.parent = self
+        scroll.editingEnabled = enabled
+        guard let editor = scroll.documentView as? NameTextView else { return }
+        editor.onUndo = onUndo
+        editor.onFind = onFind
+        editor.onCommit = { [weak editor, weak coordinator = context.coordinator] in if let editor { coordinator?.commit(editor) } }
+        editor.isEditable = enabled
+        editor.isSelectable = enabled
+        editor.textColor = enabled ? .labelColor : .secondaryLabelColor
+        // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
+        if !editor.hasMarkedText(), editor.string != stem {
+            let previous = editor.selectedRanges
+            editor.string = stem
+            let length = (stem as NSString).length
+            editor.selectedRanges = previous.map { NSValue(range: NSRange(location: min($0.rangeValue.location, length), length: min($0.rangeValue.length, max(0, length - $0.rangeValue.location)))) }
+        }
+    }
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: InlineNameEditor
+        init(_ parent: InlineNameEditor) { self.parent = parent }
+        func textDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            commit(view)
+        }
+        func textDidEndEditing(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            commit(view)
+        }
+        func commit(_ view: NSTextView) {
+            guard !view.hasMarkedText(), view.string != parent.stem else { return }
+            parent.onChange(view.string)
+        }
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) || commandSelector == #selector(NSResponder.insertTab(_:)) {
+                textView.unmarkText(); commit(textView)
+                textView.window?.makeFirstResponder(nil)
+                return true
+            }
+            return false
+        }
+    }
+}
+
+final class NameEditorScrollView: NSScrollView {
+    var editingEnabled = true
+    override func hitTest(_ point: NSPoint) -> NSView? { editingEnabled ? super.hitTest(point) : nil }
+}
+
+final class NameTextView: NSTextView {
+    var onUndo: (() -> Void)?
+    var onFind: ((String) -> Void)?
+    var onCommit: (() -> Void)?
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "z" {
+            unmarkText(); onCommit?(); onUndo?(); return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), !event.modifierFlags.contains(.shift), event.charactersIgnoringModifiers == "z" {
+            unmarkText(); onCommit?(); onUndo?(); return
+        }
+        super.keyDown(with: event)
+    }
+    override func resignFirstResponder() -> Bool {
+        unmarkText(); onCommit?()
+        return super.resignFirstResponder()
+    }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        menu.addItem(.separator())
+        let item = NSMenuItem(title: L("선택 문자를 목록 전체에서 찾기"), action: #selector(useSelectedAsFind(_:)), keyEquivalent: "")
+        item.target = self
+        menu.addItem(item)
+        return menu
+    }
+    @objc private func useSelectedAsFind(_ sender: Any?) {
+        guard selectedRanges.count == 1, let range = selectedRanges.first?.rangeValue, range.length > 0, NSMaxRange(range) <= (string as NSString).length else { return }
+        unmarkText(); onCommit?()
+        onFind?((string as NSString).substring(with: range))
+    }
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(useSelectedAsFind(_:)) { return selectedRanges.count == 1 && (selectedRanges.first?.rangeValue.length ?? 0) > 0 }
+        return super.validateMenuItem(menuItem)
+    }
+    override func mouseDown(with event: NSEvent) {
+        guard event.modifierFlags.contains(.command), isEditable else { super.mouseDown(with: event); return }
+        let previous = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+        guard let normal = NSEvent.mouseEvent(with: event.type, location: event.locationInWindow, modifierFlags: event.modifierFlags.subtracting(.command), timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure) else { return }
+        super.mouseDown(with: normal)
+        let next = previous + selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+        var merged: [NSRange] = []
+        for range in next.sorted(by: { $0.location < $1.location }) {
+            if let last = merged.last, NSMaxRange(last) >= range.location { merged[merged.count - 1] = NSUnionRange(last, range) }
+            else { merged.append(range) }
+        }
+        if !merged.isEmpty { selectedRanges = merged.map { NSValue(range: $0) } }
+    }
+}

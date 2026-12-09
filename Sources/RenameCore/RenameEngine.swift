@@ -25,6 +25,10 @@ public struct RenameEntry: Identifiable, Sendable {
     public let source: URL
     public let destination: URL
     fileprivate let snapshot: Identity?
+    func retargetedBaseline() -> RenameEntry {
+        if let snapshot { return RenameEntry(source: destination, destination: destination, snapshot: snapshot) }
+        return RenameEntry(source: destination, destination: destination)
+    }
     public var originalName: String { source.lastPathComponent }
     public var newName: String { destination.lastPathComponent }
     public init(source: URL, destination: URL) { self.id = UUID(); self.source = source; self.destination = destination; self.snapshot = nil }
@@ -76,20 +80,9 @@ public final class RenameEngine {
             guard !(options.baseName + options.separator).contains(where: { $0 == "/" || $0 == ":" || $0 == "\0" }) else { throw RenameError("이름에 /, :, 빈 문자를 사용할 수 없습니다.") }
         }
         if options.mode == .replace, options.find.isEmpty { throw RenameError("찾을 문자열을 입력해 주세요.") }
-        var originalNames: [String: [String]] = [:]
-        let entries = try urls.enumerated().map { index, original -> RenameEntry in
-            let supplied = original.standardizedFileURL
-            let parent = supplied.deletingLastPathComponent()
-            let names: [String]
-            if let cached = originalNames[parent.path] { names = cached }
-            else { names = try FileManager.default.contentsOfDirectory(atPath: parent.path); originalNames[parent.path] = names }
-            let suppliedIdentity = try identity(supplied)
-            let actualName = names.first { name in
-                guard key(name) == key(supplied.lastPathComponent) else { return false }
-                return (try? identity(preservingURL(parent: parent, name: name))) == suppliedIdentity
-            }
-            guard let actualName else { throw RenameError("파일을 찾을 수 없습니다: \(supplied.lastPathComponent)") }
-            let source = preservingURL(parent: parent, name: actualName)
+        let entries = try capture(urls: urls).enumerated().map { index, baseline -> RenameEntry in
+            let source = baseline.source
+            let suppliedIdentity = baseline.snapshot!
             let name: String
             switch options.mode {
             case .normalize:
@@ -130,6 +123,37 @@ public final class RenameEngine {
                 name = (options.baseName + options.separator + String(repeating: "0", count: max(0, options.digits - number.count)) + number + extensionPart).precomposedStringWithCanonicalMapping
             }
             return RenameEntry(source: source, destination: preservingURL(parent: source.deletingLastPathComponent(), name: name), snapshot: suppliedIdentity)
+        }
+        try validate(entries)
+        return entries
+    }
+    func capture(urls: [URL]) throws -> [RenameEntry] {
+        var originalNames: [String: [String]] = [:]
+        var seen = Set<String>()
+        return try urls.map { original in
+            let supplied = original.standardizedFileURL
+            let parent = supplied.deletingLastPathComponent()
+            let names: [String]
+            if let cached = originalNames[parent.path] { names = cached }
+            else { names = try FileManager.default.contentsOfDirectory(atPath: parent.path); originalNames[parent.path] = names }
+            let suppliedIdentity = try identity(supplied)
+            let actualName = names.first { name in
+                guard key(name) == key(supplied.lastPathComponent) else { return false }
+                return (try? identity(preservingURL(parent: parent, name: name))) == suppliedIdentity
+            }
+            guard let actualName else { throw RenameError("파일을 찾을 수 없습니다: \(supplied.lastPathComponent)") }
+            let source = preservingURL(parent: parent, name: actualName)
+            guard seen.insert("\(suppliedIdentity.device):\(suppliedIdentity.inode)").inserted else { throw RenameError("같은 파일이 두 번 포함되어 있습니다: \(source.lastPathComponent)") }
+            return RenameEntry(source: source, destination: source, snapshot: suppliedIdentity)
+        }
+    }
+    func prepare(baselines: [RenameEntry], filenames: [String]) throws -> [RenameEntry] {
+        guard baselines.count == filenames.count else { throw RenameError("파일 목록과 이름 개수가 일치하지 않습니다.") }
+        let entries = zip(baselines, filenames).map { baseline, name in
+            if let snapshot = baseline.snapshot {
+                return RenameEntry(source: baseline.source, destination: preservingURL(parent: baseline.source.deletingLastPathComponent(), name: name), snapshot: snapshot)
+            }
+            return RenameEntry(source: baseline.source, destination: preservingURL(parent: baseline.source.deletingLastPathComponent(), name: name))
         }
         try validate(entries)
         return entries

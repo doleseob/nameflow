@@ -10,6 +10,9 @@ public enum CoreLocalization {
         guard language != "ko" else { return source }
         // Match only the leading error template, leaving filenames and paths untouched.
         let templates: [(String, String, String)] = [
+            ("파일 목록과 이름 개수가 일치하지 않습니다.", "File and filename counts do not match.", "ファイルと名前の数が一致しません。"),
+            ("선택한 파일을 찾을 수 없습니다.", "The selected file cannot be found.", "選択したファイルが見つかりません。"),
+            ("파일 순서가 올바르지 않습니다.", "The file order is invalid.", "ファイルの順序が無効です。"),
             ("파일을 읽을 수 없습니다:", "Cannot read file:", "ファイルを読み込めません:"),
             ("일반 파일만 지원합니다:", "Only regular files are supported:", "通常のファイルのみ対応しています:"),
             ("이름 변경 실패:", "Rename failed:", "名前の変更に失敗しました:"),

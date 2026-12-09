@@ -14,10 +14,8 @@ APP_DIR="$OUTPUT_DIR/nameflow.app"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/NameFlow" "$APP_DIR/Contents/MacOS/NameFlow"
 cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
-for bundle in "$BIN_DIR"/NameFlow_*.bundle; do
-    [ -d "$bundle" ] || continue
-    ditto "$bundle" "$APP_DIR/Contents/Resources/$(basename "$bundle")"
-done
+RESOURCE_BUNDLE="NameFlow_NameFlow.bundle"
+ditto "$BIN_DIR/$RESOURCE_BUNDLE" "$APP_DIR/Contents/Resources/$RESOURCE_BUNDLE"
 cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -29,8 +27,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>ja</string><string>ko</string></array>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.2</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.3</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -39,5 +37,5 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 PLIST
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
 codesign --force --sign - "$APP_DIR"
-ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$OUTPUT_DIR/nameflow-v1.2-macOS-$(uname -m).zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$OUTPUT_DIR/nameflow-v1.3-macOS-$(uname -m).zip"
 printf 'Built: %s\n' "$APP_DIR"
