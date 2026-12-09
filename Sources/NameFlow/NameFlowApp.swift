@@ -6,7 +6,7 @@ import RenameCore
 @main
 struct NameFlowApp: App {
     var body: some Scene {
-        WindowGroup("이름정리") { ContentView() }
+        WindowGroup("nameflow") { ContentView() }
             .defaultSize(width: 1040, height: 700)
     }
 }
@@ -36,9 +36,10 @@ struct ContentView: View {
     @State private var mode: RenameMode = .numbered
     @State private var find = ""
     @State private var replacement = ""
+    @State private var selections: [String: [Range<Int>]] = [:]
     @State private var entries: [RenameEntry] = []
     @State private var previewError: String?
-    @State private var message = "파일을 추가하고 바뀔 이름을 확인하세요."
+    @State private var message = L("파일을 추가하고 바뀔 이름을 확인하세요.")
     @State private var busy = false
     @State private var loadingDrop = false
     @State private var canUndo = false
@@ -49,7 +50,7 @@ struct ContentView: View {
     @State private var targeted = false
 
     private var options: RenameOptions {
-        RenameOptions(baseName: baseName, separator: separator, start: start, digits: digits, mode: mode, find: find, replacement: replacement)
+        RenameOptions(baseName: baseName, separator: separator, start: start, digits: digits, mode: mode, find: find, replacement: replacement, selections: selections)
     }
     private var changeCount: Int { entries.filter { $0.originalName.utf8.elementsEqual($0.newName.utf8) == false }.count }
 
@@ -69,8 +70,9 @@ struct ContentView: View {
         .onChange(of: mode) { refresh() }
         .onChange(of: find) { refresh() }
         .onChange(of: replacement) { refresh() }
+        .onChange(of: selections) { refresh() }
         .onDrop(of: [.fileURL], isTargeted: $targeted, perform: receiveDrop)
-        .alert("작업을 완료하지 못했습니다", isPresented: $showingError) { Button("확인", role: .cancel) {} } message: { Text(errorText) }
+        .alert(L("작업을 완료하지 못했습니다"), isPresented: $showingError) { Button(L("확인"), role: .cancel) {} } message: { Text(errorText) }
     }
 
     private var sidebar: some View {
@@ -78,40 +80,46 @@ struct ContentView: View {
             HStack(spacing: 12) {
                 Image(systemName: "character.cursor.ibeam").font(.system(size: 25, weight: .semibold)).foregroundStyle(.teal)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("이름정리").font(.title2.bold())
-                    Text("파일 이름을 가지런하게").font(.caption).foregroundStyle(.secondary)
+                    Text("nameflow").font(.title2.bold())
+                    Text(L("파일 이름을 가지런하게")).font(.caption).foregroundStyle(.secondary)
                 }
             }.padding(.bottom, 7)
-            Picker("변경 방식", selection: $mode) {
-                Text("새 이름 + 번호").tag(RenameMode.numbered)
-                Text("문자 찾아 바꾸기").tag(RenameMode.replace)
-                Text("한글 이름 정리").tag(RenameMode.normalize)
+            Picker(L("변경 방식"), selection: $mode) {
+                Text(L("새 이름 + 번호")).tag(RenameMode.numbered)
+                Text(L("문자 찾아 바꾸기")).tag(RenameMode.replace)
+                Text(L("이름에서 직접 선택")).tag(RenameMode.selection)
+                Text(L("한글 이름 정리")).tag(RenameMode.normalize)
             }.pickerStyle(.radioGroup)
             if mode == .numbered {
                 VStack(alignment: .leading, spacing: 14) {
-                    fieldLabel("기본 이름") { TextField("원하는 이름 입력", text: $baseName) }
-                    fieldLabel("이름과 번호 사이") { TextField("_", text: $separator) }
+                    fieldLabel(L("기본 이름")) { TextField(L("원하는 이름 입력"), text: $baseName) }
+                    fieldLabel(L("이름과 번호 사이")) { TextField("_", text: $separator) }
                     HStack(alignment: .top, spacing: 12) {
-                        fieldLabel("시작 번호") { TextField("1", value: $start, format: .number.grouping(.never)) }
-                        fieldLabel("번호 자릿수") {
-                            Picker("번호 자릿수", selection: $digits) { ForEach(1...8, id: \.self) { Text("\($0)").tag($0) } }.labelsHidden()
+                        fieldLabel(L("시작 번호")) { TextField("1", value: $start, format: .number.grouping(.never)) }
+                        fieldLabel(L("번호 자릿수")) {
+                            Picker(L("번호 자릿수"), selection: $digits) { ForEach(1...8, id: \.self) { Text("\($0)").tag($0) } }.labelsHidden()
                         }
                     }
                 }.textFieldStyle(.roundedBorder)
+            } else if mode == .selection {
+                VStack(alignment: .leading, spacing: 14) {
+                    fieldLabel(L("선택 부분을 바꿀 문자")) { TextField(L("비워 두면 삭제"), text: $replacement) }
+                    Text(L("목록에서 파일을 고른 뒤 이름의 일부를 선택하세요. 여러 구간은 각각 같은 문자로 바뀝니다.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.textFieldStyle(.roundedBorder)
             } else if mode == .replace {
                 VStack(alignment: .leading, spacing: 14) {
-                    fieldLabel("찾을 문자") { TextField("찾을 문자 입력", text: $find) }
-                    fieldLabel("바꿀 문자") { TextField("비워 두면 삭제", text: $replacement) }
-                    Text("파일 이름에서 일치하는 문자를 모두 바꿉니다. 확장자는 유지합니다.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Text("영문 대소문자를 구분합니다.").font(.caption).foregroundStyle(.secondary)
+                    fieldLabel(L("찾을 문자")) { TextField(L("찾을 문자 입력"), text: $find) }
+                    fieldLabel(L("바꿀 문자")) { TextField(L("비워 두면 삭제"), text: $replacement) }
+                    Text(L("파일 이름에서 일치하는 문자를 모두 바꿉니다. 확장자는 유지합니다.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L("영문 대소문자를 구분합니다.")).font(.caption).foregroundStyle(.secondary)
                 }.textFieldStyle(.roundedBorder)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Label("한글 자소분리 정리", systemImage: "checkmark.circle.fill").font(.callout.weight(.medium)).foregroundStyle(.teal)
-                Text(mode == .normalize ? "기존 이름을 유지하며 분리된 한글을 합칩니다." : "변경한 이름의 한글을 합치고 기존 확장자는 유지합니다.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Label(L("한글 자소분리 정리"), systemImage: "checkmark.circle.fill").font(.callout.weight(.medium)).foregroundStyle(.teal)
+                Text(mode == .normalize ? L("기존 이름을 유지하며 분리된 한글을 합칩니다.") : L("변경한 이름의 한글을 합치고 기존 확장자는 유지합니다.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.teal.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
             Spacer()
-            Text(mode == .numbered ? "번호는 오른쪽 목록 순서대로 붙습니다. 파일은 원래 폴더에 그대로 둡니다." : "파일은 원래 폴더에 그대로 둡니다.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(mode == .numbered ? L("번호는 오른쪽 목록 순서대로 붙습니다. 파일은 원래 폴더에 그대로 둡니다.") : L("파일은 원래 폴더에 그대로 둡니다.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.padding(24)
     }
     private func fieldLabel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -121,49 +129,89 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("변경 미리보기").font(.title2.bold())
-                    Text("\(urls.count)개 파일 · \(changeCount)개 변경 예정").font(.callout).foregroundStyle(.secondary)
+                    Text(L("변경 미리보기")).font(.title2.bold())
+                    Text(LF("%d개 파일 · %d개 변경 예정", urls.count, changeCount)).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(action: chooseFiles) { Label("파일 추가", systemImage: "plus") }.keyboardShortcut("o")
+                Button(action: chooseFiles) { Label(L("파일 추가"), systemImage: "plus") }.keyboardShortcut("o")
             }
             HStack(spacing: 8) {
-                Button("이름순 정렬", systemImage: "arrow.up.arrow.down") { urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }; refresh() }
-                Button { move(-1) } label: { Image(systemName: "arrow.up") }.help("선택 파일 위로").disabled(selected.isEmpty)
-                Button { move(1) } label: { Image(systemName: "arrow.down") }.help("선택 파일 아래로").disabled(selected.isEmpty)
+                Button(L("이름순 정렬"), systemImage: "arrow.up.arrow.down") { urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }; refresh() }
+                Button { move(-1) } label: { Image(systemName: "arrow.up") }.help(L("선택 파일 위로")).disabled(selected.isEmpty)
+                Button { move(1) } label: { Image(systemName: "arrow.down") }.help(L("선택 파일 아래로")).disabled(selected.isEmpty)
                 Spacer()
-                Button("선택 제거", systemImage: "minus") { urls.removeAll { selected.contains($0) }; selected.removeAll(); refresh() }.disabled(selected.isEmpty)
-                Button("비우기") { urls.removeAll(); selected.removeAll(); refresh() }.disabled(urls.isEmpty)
+                Button(L("선택 제거"), systemImage: "minus") { for url in urls where selected.contains(url) { selections.removeValue(forKey: url.path) }; urls.removeAll { selected.contains($0) }; selected.removeAll(); refresh() }.disabled(selected.isEmpty)
+                Button(L("비우기")) { urls.removeAll(); selected.removeAll(); selections.removeAll(); refresh() }.disabled(urls.isEmpty)
             }.controlSize(.small)
             if urls.isEmpty {
                 VStack(spacing: 16) {
                     Image(systemName: "doc.on.doc").font(.system(size: 48, weight: .light)).foregroundStyle(.teal)
-                    Text("파일을 여기에 놓으세요").font(.title3.weight(.semibold))
-                    Text("파일이나 폴더를 드래그하거나 ‘파일 추가’를 누르세요.\n폴더에서는 바로 안에 있는 파일만 가져옵니다.").multilineTextAlignment(.center).foregroundStyle(.secondary).font(.callout)
+                    Text(L("파일을 여기에 놓으세요")).font(.title3.weight(.semibold))
+                    Text(L("파일이나 폴더를 드래그하거나 ‘파일 추가’를 누르세요.\n폴더에서는 바로 안에 있는 파일만 가져옵니다.")).multilineTextAlignment(.center).foregroundStyle(.secondary).font(.callout)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(targeted ? Color.teal.opacity(0.12) : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
             } else {
                 Table(urls.map { FileRow(url: $0) }, selection: $selected) {
-                    TableColumn("현재 이름") { row in
+                    TableColumn(L("현재 이름")) { row in
                         let url = row.url
                         HStack(spacing: 7) { Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18); Text(url.lastPathComponent).lineLimit(1) }.help(url.path)
                     }
-                    TableColumn("바뀔 이름") { row in
+                    TableColumn(L("바뀔 이름")) { row in
                         let url = row.url
                         Text(entries.first(where: { $0.source.path == url.path })?.newName ?? "—").foregroundStyle(previewError == nil ? Color.teal : Color.secondary).lineLimit(1)
                     }
                 }.background(targeted ? Color.teal.opacity(0.12) : Color.clear)
             }
+            if mode == .selection && !urls.isEmpty { selectionPanel }
             if let previewError { Label(previewError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout).fixedSize(horizontal: false, vertical: true) }
             Divider()
             HStack {
                 if busy || loadingDrop { ProgressView().controlSize(.small) }
                 Text(message).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("되돌리기", systemImage: "arrow.uturn.backward") { perform(undo: true) }.disabled(!canUndo)
-                Button("\(changeCount)개 이름 변경") { perform(undo: false) }.buttonStyle(.borderedProminent).tint(.teal).disabled(urls.isEmpty || changeCount == 0 || previewError != nil)
+                Button(L("되돌리기"), systemImage: "arrow.uturn.backward") { perform(undo: true) }.disabled(!canUndo)
+                Button(LF("%d개 이름 변경", changeCount)) { perform(undo: false) }.buttonStyle(.borderedProminent).tint(.teal).disabled(urls.isEmpty || changeCount == 0 || previewError != nil)
             }
-            Text("USB·NAS 등의 파일 시스템이나 복사 과정에서 한글이 다시 분리될 수 있습니다.").font(.caption2).foregroundStyle(.tertiary)
+            Text(L("USB·NAS 등의 파일 시스템이나 복사 과정에서 한글이 다시 분리될 수 있습니다.")).font(.caption2).foregroundStyle(.tertiary)
         }.padding(24)
+    }
+    private var editingURL: URL? { urls.first { selected.contains($0) } }
+    private func stem(of url: URL) -> String {
+        let ext = url.pathExtension
+        return ext.isEmpty ? url.lastPathComponent : String(url.lastPathComponent.dropLast(ext.count + 1))
+    }
+    private var selectionPanel: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(L("이름에서 직접 선택")).font(.callout.weight(.semibold))
+                Spacer()
+                if let url = editingURL {
+                    Button(L("선택 해제")) { selections[url.path] = [] }.controlSize(.small)
+                }
+            }
+            if let url = editingURL {
+                HStack(spacing: 5) {
+                    GraphemeSelector(text: stem(of: url), ranges: Binding(get: { selections[url.path] ?? [] }, set: { selections[url.path] = $0 }))
+                        .id(url.path)
+                        .frame(height: 52)
+                    if !url.pathExtension.isEmpty { Text("." + url.pathExtension).foregroundStyle(.secondary).font(.system(.body, design: .monospaced)).help(L("확장자는 변경하지 않습니다.")) }
+                }
+                HStack {
+                    Text(L("드래그 · Shift로 확장 · ⌘로 여러 구간 선택")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(L("선택 문자를 목록 전체에서 찾기")) { useSelectionAsFind(url) }
+                        .controlSize(.small).disabled((selections[url.path] ?? []).count != 1)
+                }
+                if selected.count > 1 { Text(L("선택한 파일 중 목록에서 가장 위에 있는 파일을 편집합니다. 파일을 하나씩 골라 각각 다른 구간을 선택할 수 있습니다.")).font(.caption2).foregroundStyle(.secondary) }
+            } else {
+                Text(L("목록에서 파일을 선택하세요. 확장자를 제외한 이름을 드래그할 수 있습니다.")).font(.callout).foregroundStyle(.secondary).padding(.vertical, 14)
+            }
+        }.padding(14).background(.teal.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+    }
+    private func useSelectionAsFind(_ url: URL) {
+        guard let ranges = selections[url.path], ranges.count == 1 else { return }
+        let characters = Array(stem(of: url))
+        guard let range = ranges.first, range.lowerBound >= 0, range.upperBound <= characters.count else { return }
+        find = String(characters[range]); mode = .replace
     }
     private func chooseFiles() {
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = true; panel.canChooseFiles = true
@@ -210,7 +258,7 @@ struct ContentView: View {
     }
     private func perform(undo: Bool) {
         guard !busy && !loadingDrop else { return }
-        busy = true; message = undo ? "원래 이름으로 되돌리는 중…" : "파일 이름을 변경하는 중…"
+        busy = true; message = undo ? L("원래 이름으로 되돌리는 중…") : L("파일 이름을 변경하는 중…")
         let planned = entries
         let transactionEngine = EngineTransfer(engine: engine)
         let currentURLs = urls
@@ -218,9 +266,9 @@ struct ContentView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let result = try undo ? transactionEngine.engine.undo() : transactionEngine.engine.apply(planned)
-                DispatchQueue.main.async { urls = undo ? currentURLs.map { restoreMap[$0.path] ?? $0 } : result; if undo { undoMapping = [:] } else { undoMapping = Dictionary(uniqueKeysWithValues: planned.map { ($0.destination.path, $0.source) }) }; selected.removeAll(); canUndo = engine.canUndo; busy = false; message = undo ? "원래 파일명으로 되돌렸습니다." : "파일 이름을 변경했습니다."; refresh() }
+                DispatchQueue.main.async { urls = undo ? currentURLs.map { restoreMap[$0.path] ?? $0 } : result; if undo { undoMapping = [:] } else { undoMapping = Dictionary(uniqueKeysWithValues: planned.map { ($0.destination.path, $0.source) }) }; selected.removeAll(); selections.removeAll(); canUndo = engine.canUndo; busy = false; message = undo ? L("원래 파일명으로 되돌렸습니다.") : L("파일 이름을 변경했습니다."); refresh() }
             } catch {
-                DispatchQueue.main.async { busy = false; canUndo = engine.canUndo; errorText = error.localizedDescription; showingError = true; message = "오류를 확인한 뒤 다시 시도하세요."; refresh() }
+                DispatchQueue.main.async { busy = false; canUndo = engine.canUndo; errorText = error.localizedDescription; showingError = true; message = L("오류를 확인한 뒤 다시 시도하세요."); refresh() }
             }
         }
     }

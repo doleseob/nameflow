@@ -1,3 +1,21 @@
 // swift-tools-version: 6.0
 import PackageDescription
-let package = Package(name: "NameFlow", platforms: [.macOS(.v14)], products: [.library(name: "RenameCore", targets: ["RenameCore"]), .executable(name: "NameFlow", targets: ["NameFlow"])], targets: [.target(name: "RenameCore"), .executableTarget(name: "NameFlow", dependencies: ["RenameCore"]), .testTarget(name: "RenameCoreTests", dependencies: ["RenameCore"])])
+
+let package = Package(
+    name: "NameFlow",
+    defaultLocalization: "en",
+    platforms: [.macOS(.v14)],
+    products: [
+        .library(name: "RenameCore", targets: ["RenameCore"]),
+        .executable(name: "NameFlow", targets: ["NameFlow"])
+    ],
+    targets: [
+        .target(name: "RenameCore"),
+        .executableTarget(
+            name: "NameFlow",
+            dependencies: ["RenameCore"],
+            resources: [.process("Resources")]
+        ),
+        .testTarget(name: "RenameCoreTests", dependencies: ["RenameCore"])
+    ]
+)

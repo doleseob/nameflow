@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-public enum RenameMode: String, CaseIterable, Sendable { case numbered, replace, normalize }
+public enum RenameMode: String, CaseIterable, Sendable { case numbered, replace, selection, normalize }
 public struct RenameOptions: Sendable {
     public var baseName: String
     public var separator: String
@@ -10,29 +10,32 @@ public struct RenameOptions: Sendable {
     public var mode: RenameMode
     public var find: String
     public var replacement: String
+    public var selections: [String: [Range<Int>]]
     public var normalizeOnly: Bool {
         get { mode == .normalize }
         set { mode = newValue ? .normalize : .numbered }
     }
-    public init(baseName: String = "", separator: String = "_", start: Int = 1, digits: Int = 3, normalizeOnly: Bool = false, mode: RenameMode = .numbered, find: String = "", replacement: String = "") {
+    public init(baseName: String = "", separator: String = "_", start: Int = 1, digits: Int = 3, normalizeOnly: Bool = false, mode: RenameMode = .numbered, find: String = "", replacement: String = "", selections: [String: [Range<Int>]] = [:]) {
         self.baseName = baseName; self.separator = separator; self.start = start; self.digits = digits
-        self.mode = normalizeOnly ? .normalize : mode; self.find = find; self.replacement = replacement
+        self.mode = normalizeOnly ? .normalize : mode; self.find = find; self.replacement = replacement; self.selections = selections
     }
 }
 public struct RenameEntry: Identifiable, Sendable {
     public let id: UUID
     public let source: URL
     public let destination: URL
+    fileprivate let snapshot: Identity?
     public var originalName: String { source.lastPathComponent }
     public var newName: String { destination.lastPathComponent }
-    public init(source: URL, destination: URL) { self.id = UUID(); self.source = source; self.destination = destination }
+    public init(source: URL, destination: URL) { self.id = UUID(); self.source = source; self.destination = destination; self.snapshot = nil }
+    fileprivate init(source: URL, destination: URL, snapshot: Identity) { self.id = UUID(); self.source = source; self.destination = destination; self.snapshot = snapshot }
 }
 public struct RenameError: LocalizedError, Sendable {
     public let message: String
     public var errorDescription: String? { message }
-    public init(_ message: String) { self.message = message }
+    public init(_ message: String) { self.message = CoreLocalization.message(message) }
 }
-private struct Identity: Equatable {
+fileprivate struct Identity: Equatable, Sendable {
     let device: Int32
     let inode: UInt64
     let size: Int64
@@ -91,6 +94,24 @@ public final class RenameEngine {
             switch options.mode {
             case .normalize:
                 name = source.lastPathComponent.precomposedStringWithCanonicalMapping
+            case .selection:
+                let ext = source.pathExtension
+                let stem = ext.isEmpty ? source.lastPathComponent : String(source.lastPathComponent.dropLast(ext.count + 1))
+                let ranges = (options.selections[source.path] ?? []).sorted { $0.lowerBound < $1.lowerBound }
+                if ranges.isEmpty { name = source.lastPathComponent }
+                else {
+                    let count = stem.count
+                    var lastEnd = 0
+                    for range in ranges {
+                        guard range.lowerBound >= lastEnd, range.lowerBound >= 0, range.upperBound <= count, !range.isEmpty else { throw RenameError("선택 범위가 겹치거나 올바르지 않습니다: \(source.lastPathComponent)") }
+                        lastEnd = range.upperBound
+                    }
+                    var characters = Array(stem)
+                    for range in ranges.reversed() { characters.replaceSubrange(range, with: Array(options.replacement)) }
+                    let replaced = String(characters).precomposedStringWithCanonicalMapping
+                    guard !replaced.isEmpty else { throw RenameError("교체 후 파일 이름이 비어 있습니다: \(source.lastPathComponent)") }
+                    name = replaced + (ext.isEmpty ? "" : "." + ext)
+                }
             case .replace:
                 let ext = source.pathExtension
                 let stem = ext.isEmpty ? source.lastPathComponent : String(source.lastPathComponent.dropLast(ext.count + 1))
@@ -108,7 +129,7 @@ public final class RenameEngine {
                 let extensionPart = source.pathExtension.isEmpty ? "" : "." + source.pathExtension
                 name = (options.baseName + options.separator + String(repeating: "0", count: max(0, options.digits - number.count)) + number + extensionPart).precomposedStringWithCanonicalMapping
             }
-            return RenameEntry(source: source, destination: preservingURL(parent: source.deletingLastPathComponent(), name: name))
+            return RenameEntry(source: source, destination: preservingURL(parent: source.deletingLastPathComponent(), name: name), snapshot: suppliedIdentity)
         }
         try validate(entries)
         return entries
@@ -140,6 +161,9 @@ public final class RenameEngine {
     }
     @discardableResult public func apply(_ entries: [RenameEntry]) throws -> [URL] {
         try validate(entries)
+        for entry in entries {
+            if let snapshot = entry.snapshot, try identity(entry.source) != snapshot { throw RenameError("미리보기 후 파일이 수정되거나 교체되었습니다: \(entry.originalName)") }
+        }
         let changed = entries.filter { !sameSpelling($0.source, $0.destination) }
         guard !changed.isEmpty else { return entries.map(\.destination) }
         let identities = try changed.map { try identity($0.source) }
@@ -175,9 +199,9 @@ public final class RenameEngine {
                 if (try? moveExclusive(current[i], entries[i].source)) != nil { current[i] = entries[i].source }
             }
             let unresolved = entries.indices.filter { !sameSpelling(current[$0], entries[$0].source) }
-            if unresolved.isEmpty { throw RenameError(originalError + "\n변경을 원래대로 복구했습니다.") }
+            if unresolved.isEmpty { throw RenameError(originalError + "\n" + CoreLocalization.message("변경을 원래대로 복구했습니다.")) }
             let mapping = unresolved.map { "\(current[$0].path) → \(entries[$0].source.path)" }.joined(separator: "\n")
-            throw RenameError(originalError + "\n일부 파일은 수동 복구가 필요합니다:\n" + mapping)
+            throw RenameError(originalError + "\n" + CoreLocalization.message("일부 파일은 수동 복구가 필요합니다:") + "\n" + mapping)
         }
     }
 }
