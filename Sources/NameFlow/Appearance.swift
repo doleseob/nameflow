@@ -170,7 +170,7 @@ func showNameflowAbout() {
         .applicationName: "nameflow",
         .applicationVersion: AppVersion.number,
         .version: AppVersion.build,
-        .credits: NSAttributedString(string: "by.Nerka with ChatGPT\n\n" + A("Font: IBM Plex Sans · SIL Open Font License 1.1"), attributes: [.font: AppTypography.nsFont(size: 12)])
+        .credits: NSAttributedString(string: "by.doleseob with ChatGPT\n\n" + A("Font: IBM Plex Sans · SIL Open Font License 1.1"), attributes: [.font: AppTypography.nsFont(size: 12)])
     ])
 }
 
