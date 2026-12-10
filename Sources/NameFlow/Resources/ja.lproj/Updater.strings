@@ -3,7 +3,7 @@
 "GitHub could not provide the update. Try again later." = "GitHub からアップデートを取得できませんでした。後でもう一度お試しください。";
 "The update signature could not be verified." = "アップデートの署名を検証できませんでした。";
 "The update package could not be verified or unpacked." = "アップデートファイルを検証または展開できませんでした。";
-"Move nameflow to a writable Applications folder, then try again." = "nameflow を書き込み可能なアプリケーションフォルダに移動して再試行してください。";
+"nameflow cannot write inside its app bundle. Check Sharing & Permissions in Finder or download the latest ZIP." = "アプリ内に書き込めません。Finder で共有とアクセス権を確認するか、最新の ZIP をダウンロードしてください。";
 "GitHub does not have a signed update for this build yet." = "このビルド用の署名済みアップデートはまだ GitHub にありません。";
 "nameflow was updated" = "nameflow をアップデートしました";
 "Update could not be installed" = "アップデートをインストールできませんでした";

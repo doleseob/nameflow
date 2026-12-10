@@ -1,5 +1,1 @@
-{
-  "en": "Fixed inline filename editing and made update checks visible in the sidebar. Settings closes with Command-W. Removed the outlines around theme choices.",
-  "ko": "파일명 직접 편집을 수정하고 사이드바에 업데이트 확인을 표시했습니다. 설정을 ⌘W로 닫을 수 있고, 테마 선택의 테두리를 제거했습니다.",
-  "ja": "ファイル名の直接編集を修正し、サイドバーにアップデート確認を表示しました。設定は⌘Wで閉じられ、テーマ選択の枠線をなくしました。"
-}
+{"ko":"응용 프로그램 폴더의 업데이트 권한 문제를 수정하고, A·가·あ 아이콘을 적용했습니다.","en":"Fixed update staging permissions in Applications and added the A, 가 and あ app icon.","ja":"アプリケーションフォルダでのアップデート権限を修正し、A・가・あ のアイコンを追加しました。"}

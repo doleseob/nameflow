@@ -34,7 +34,7 @@ private enum UpdateError: LocalizedError {
         case .response: U("GitHub could not provide the update. Try again later.")
         case .signature: U("The update signature could not be verified.")
         case .archive: U("The update package could not be verified or unpacked.")
-        case .location: U("Move nameflow to a writable Applications folder, then try again.")
+        case .location: U("nameflow cannot write inside its app bundle. Check Sharing & Permissions in Finder or download the latest ZIP.")
         case .unsupportedRelease: U("GitHub does not have a signed update for this build yet.")
         }
     }
@@ -136,7 +136,9 @@ private struct GitHubUpdates: Sendable {
         let archive = try await asset(update.asset, token: update.authenticated ? token() : nil)
         let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
         guard digest == update.manifest.sha256 else { throw UpdateError.signature }
-        let root = app.deletingLastPathComponent().appendingPathComponent(".nameflow-update-\(UUID().uuidString)", isDirectory: true)
+        // Stage within the user-owned bundle, not the system Applications directory.
+        // Both Contents directories must be on the same volume for the atomic swap.
+        let root = app.appendingPathComponent(".nameflow-update-\(UUID().uuidString)", isDirectory: true)
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
