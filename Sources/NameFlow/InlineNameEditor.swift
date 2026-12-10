@@ -67,16 +67,11 @@ struct InlineNameEditor: NSViewRepresentable {
         if editor.font != font { editor.font = font }
         let color = rowColor
         if editor.textColor != color { editor.textColor = color }
-        editor.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: appearance.theme.selectionText]
+        editor.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: appearance.theme.canvas]
         editor.insertionPointColor = .clear
         // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
-        if !editor.hasMarkedText(), editor.string != stem {
-            let previous = editor.selectedRanges
-            editor.string = stem
-            let length = (stem as NSString).length
-            editor.selectedRanges = previous.map { NSValue(range: NSRange(location: min($0.rangeValue.location, length), length: min($0.rangeValue.length, max(0, length - $0.rangeValue.location)))) }
-        }
-        editor.showPositions(positionRanges, background: appearance.theme.insertionHighlight, caret: appearance.theme.accent)
+        editor.synchronizeText(stem)
+        editor.showPositions(positionRanges, background: appearance.theme.text, foreground: appearance.theme.canvas, caret: appearance.theme.accent)
     }
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -158,7 +153,20 @@ final class NameTextView: NSTextView {
         if accepted { activateReference() }
         return accepted
     }
-    func showPositions(_ ranges: [Range<Int>], background: NSColor, caret: NSColor) {
+    func synchronizeText(_ text: String) {
+        guard !hasMarkedText(), string != text else { return }
+        let previous = selectedRanges
+        suppressesPositionNotifications = true
+        string = text
+        let length = (text as NSString).length
+        selectedRanges = previous.map {
+            let range = $0.rangeValue
+            let location = min(range.location, length)
+            return NSValue(range: NSRange(location: location, length: min(range.length, length - location)))
+        }
+        suppressesPositionNotifications = false
+    }
+    func showPositions(_ ranges: [Range<Int>], background: NSColor, foreground: NSColor, caret: NSColor) {
         let count = string.count
         var native: [NSRange] = []
         for range in ranges {
@@ -173,8 +181,10 @@ final class NameTextView: NSTextView {
         let all = NSRange(location: 0, length: (string as NSString).length)
         if all.length > 0 {
             layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: all)
             for range in native where range.length > 0 {
                 layoutManager.addTemporaryAttribute(.backgroundColor, value: background, forCharacterRange: range)
+                layoutManager.addTemporaryAttribute(.foregroundColor, value: foreground, forCharacterRange: range)
             }
         }
         needsDisplay = true
@@ -224,7 +234,7 @@ final class NameTextView: NSTextView {
     }
     private func replaceMultipleSelections(with replacement: String) -> Bool {
         let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }.sorted { $0.location < $1.location }
-        guard ranges.count > 1,
+        guard isEditable, ranges.count > 1,
               (try? FilenameSelection.graphemeRanges(in: string, utf16Ranges: ranges)) != nil else { return false }
         guard shouldChangeText(inRanges: ranges.map { NSValue(range: $0) }, replacementStrings: Array(repeating: replacement, count: ranges.count)) else { return true }
         let result = NSMutableString(string: string)

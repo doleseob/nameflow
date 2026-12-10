@@ -1,1 +1,1 @@
-{"ko":"선택 범위와 새로 들어갈 글자를 미리보기에 표시합니다. 옅은 테마 색을 사용하고 이전 기준 파일의 선택 표시가 남는 문제를 줄였습니다.","en":"Preview selected and replacement text with soft highlights and a single active reference selection.","ja":"選択範囲と置換文字を淡い色で表示し、基準ファイルの選択表示を整理しました。"}
+{"ko":"파일 목록에서 선택한 문자 구간을 반전 색으로 표시합니다.","en":"Selected filename ranges now use inverted colors in the file list.","ja":"ファイル一覧の選択文字範囲を反転色で表示します。"}
