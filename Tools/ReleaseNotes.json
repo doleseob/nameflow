@@ -1,1 +1,1 @@
-{"ko":"macOS 설치 프로그램으로 nameflow를 설치하고 업데이트합니다. 설치가 끝나면 앱이 자동으로 열립니다.","en":"Install and update nameflow through macOS Installer. The app opens automatically after installation.","ja":"macOSインストーラでnameflowをインストール・更新します。完了するとアプリが自動的に開きます。"}
+{"ko":"앱에서 macOS 설치 프로그램을 여는 PKG 업데이트 경로를 제공합니다.","en":"The app opens macOS Installer to apply PKG updates.","ja":"アプリからmacOSインストーラを開いてPKGアップデートを適用します。"}
