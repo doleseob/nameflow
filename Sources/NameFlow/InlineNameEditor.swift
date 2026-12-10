@@ -61,6 +61,7 @@ struct InlineNameEditor: NSViewRepresentable {
         editor.onUndo = onUndo
         editor.onFind = onFind
         editor.onGroupSelection = onGroupSelection
+        editor.onSelectionFinished = { [weak editor, weak coordinator = context.coordinator] in if let editor { coordinator?.publishSelection(editor) } }
         editor.onCommit = { [weak editor, weak coordinator = context.coordinator] in if let editor { coordinator?.commit(editor) } }
         editor.isEditable = false
         editor.isSelectable = enabled
@@ -68,18 +69,25 @@ struct InlineNameEditor: NSViewRepresentable {
         if editor.font != font { editor.font = font }
         let color = rowColor
         if editor.textColor != color { editor.textColor = color }
-        editor.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: rowColor]
         editor.insertionPointColor = .clear
         // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
         editor.synchronizeText(stem)
         editor.showPositions(positionRanges, background: appearance.theme.text, foreground: appearance.theme.canvas, caret: appearance.theme.accent)
     }
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        private var lastPublishedRanges: [Range<Int>]?
+        private var lastPublishedGeneration = -1
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let editor = notification.object as? NameTextView,
-                  !editor.suppressesPositionNotifications, NameTextView.activeReference === editor,
+            guard let editor = notification.object as? NameTextView else { return }
+            publishSelection(editor)
+        }
+        func publishSelection(_ editor: NameTextView) {
+            guard !editor.suppressesPositionNotifications, NameTextView.activeReference === editor,
                   editor.window?.firstResponder === editor,
                   let ranges = try? FilenameSelection.graphemeRanges(in: editor.string, utf16Ranges: editor.selectedRanges.map(\.rangeValue)) else { return }
+            guard ranges != lastPublishedRanges || editor.referenceGeneration != lastPublishedGeneration else { return }
+            lastPublishedRanges = ranges
+            lastPublishedGeneration = editor.referenceGeneration
             parent.onPositionChange?(ranges)
         }
         var parent: InlineNameEditor
@@ -145,6 +153,11 @@ final class NameTextView: NSTextView {
     private(set) static weak var activeReference: NameTextView?
     private(set) var suppressesPositionNotifications = false
     private var visiblePositionRanges: [NSRange] = []
+    private(set) var referenceGeneration = 0
+    private var renderedPositionText: String?
+    private var selectionBackground: NSColor?
+    private var selectionForeground: NSColor?
+    private var removedLegacyHighlights = false
     private var positionCaretColor = NSColor.controlAccentColor
     static func clearReference() {
         activeReference?.clearNativeReference()
@@ -163,6 +176,7 @@ final class NameTextView: NSTextView {
         Self.activeReference?.onDeactivate?()
         clearNativeReference()
         Self.activeReference = self
+        referenceGeneration += 1
         onActivate?()
     }
     override func becomeFirstResponder() -> Bool {
@@ -192,18 +206,27 @@ final class NameTextView: NSTextView {
             let end = string.index(string.startIndex, offsetBy: range.upperBound)
             native.append(NSRange(start..<end, in: string))
         }
-        visiblePositionRanges = native
-        positionCaretColor = caret
-        guard let layoutManager else { return }
-        let all = NSRange(location: 0, length: (string as NSString).length)
-        if all.length > 0 {
-            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
-            layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: all)
-            for range in native where range.length > 0 {
-                layoutManager.addTemporaryAttribute(.backgroundColor, value: background, forCharacterRange: range)
-                layoutManager.addTemporaryAttribute(.foregroundColor, value: foreground, forCharacterRange: range)
-            }
+        if selectionBackground != background || selectionForeground != foreground {
+            // Let NSTextView render the glyphs and their opaque inverse background
+            // together. Temporary foreground/background attributes compete with
+            // native selectedTextAttributes and can turn the selection into a block.
+            selectedTextAttributes = [.backgroundColor: background, .foregroundColor: foreground]
+            selectionBackground = background
+            selectionForeground = foreground
         }
+        if !removedLegacyHighlights, let layoutManager {
+            let all = NSRange(location: 0, length: (string as NSString).length)
+            if all.length > 0 {
+                layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+                layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: all)
+            }
+            removedLegacyHighlights = true
+        }
+        let changed = visiblePositionRanges != native || renderedPositionText != string || positionCaretColor != caret
+        guard changed else { return }
+        visiblePositionRanges = native
+        renderedPositionText = string
+        positionCaretColor = caret
         needsDisplay = true
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -222,6 +245,7 @@ final class NameTextView: NSTextView {
     var onFind: ((String) -> Void)?
     var onCommit: (() -> Void)?
     var onGroupSelection: (([Range<Int>]) -> Void)?
+    var onSelectionFinished: (() -> Void)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "z" {
             unmarkText(); onCommit?(); onUndo?(); return true
@@ -295,11 +319,7 @@ final class NameTextView: NSTextView {
         guard isSelectable else { return }
         window?.makeFirstResponder(self)
         activateReference()
-        defer {
-            if let delegate {
-                delegate.textViewDidChangeSelection?(Notification(name: NSTextView.didChangeSelectionNotification, object: self))
-            }
-        }
+        defer { onSelectionFinished?() }
         guard event.modifierFlags.contains(.command), isSelectable else { super.mouseDown(with: event); return }
         let previous = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
         guard let normal = NSEvent.mouseEvent(with: event.type, location: event.locationInWindow, modifierFlags: event.modifierFlags.subtracting(.command), timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure) else { return }

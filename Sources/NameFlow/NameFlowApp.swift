@@ -56,8 +56,17 @@ private final class DropBuffer: @unchecked Sendable {
 @MainActor
 final class WorkspaceModel: ObservableObject {
     private let workspace = RenameWorkspace()
+    private let fileIcons = NSCache<NSString, NSImage>()
+
+    func icon(for url: URL) -> NSImage {
+        let key = url.path as NSString
+        if let icon = fileIcons.object(forKey: key) { return icon }
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        fileIcons.setObject(icon, forKey: key)
+        return icon
+    }
     @Published var rows: [RenameDraft] = []
-    @Published var selected = Set<UUID>() { didSet { validate() } }
+    @Published var selected = Set<UUID>() { didSet { if selectedScope && oldValue != selected { validate() } } }
     @Published var selectedScope = false { didSet { validate() } }
     @Published private(set) var canUndoDraft = false
     @Published private(set) var canUndoSaved = false
@@ -376,7 +385,7 @@ struct ContentView: View {
                             let foreground = selected ? appearance.theme.selectionText : appearance.theme.text
                             HStack(spacing: 10) {
                                 HStack(spacing: 8) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: row.source.path)).resizable().frame(width: 18, height: 18)
+                                    Image(nsImage: model.icon(for: row.source)).resizable().frame(width: 18, height: 18)
                                     Text(row.originalName).lineLimit(1).truncationMode(.middle)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: 31)
@@ -384,10 +393,11 @@ struct ContentView: View {
                                 .simultaneousGesture(
                                     DragGesture(minimumDistance: 4, coordinateSpace: .named("filenameRows"))
                                         .onChanged { drag in
-                                            clearPositions()
+                                            if referenceID != nil { clearPositions() }
                                             let last = min(model.rows.count - 1, max(0, Int(floor(drag.location.y / 32))))
                                             guard last >= 0, model.rows.indices.contains(index) else { return }
-                                            model.selected = Set(model.rows[min(index, last)...max(index, last)].map(\.id))
+                                            let ids = Set(model.rows[min(index, last)...max(index, last)].map(\.id))
+                                            if model.selected != ids { model.selected = ids }
                                             selectionAnchor = row.id
                                         }
                                 )

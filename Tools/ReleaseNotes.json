@@ -1,1 +1,1 @@
-{"ko":"업데이트 시 앱 전체를 교체하도록 변경했습니다. 왼쪽 목록에서 드래그로 여러 행을 고르고, 오른쪽에는 기준 파일의 범위만 표시합니다.","en":"Updates replace the full app. Drag-select rows on the left; the right side marks only the reference file's range.","ja":"更新時にアプリ全体を置き換えます。左側で行をドラッグ選択でき、右側は基準ファイルの範囲だけを表示します。"}
+{"ko":"선택 글자 대비를 수정하고 드래그 중 반복 검증과 아이콘 조회를 줄였습니다.","en":"Fixed selected-text contrast and reduced redundant validation and icon lookups during dragging.","ja":"選択文字のコントラストを修正し、ドラッグ時の重複検証とアイコン取得を減らしました。"}
