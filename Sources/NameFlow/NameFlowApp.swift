@@ -13,20 +13,17 @@ struct NameFlowApp: App {
         WindowGroup("nameflow") {
             ContentView(model: model)
                 .environmentObject(appearance)
+                .environmentObject(updater)
                 .onAppear { updater.showInstalledNotice() }
                 .font(AppTypography.font())
                 .preferredColorScheme(appearance.theme.colorScheme)
                 .tint(Color(nsColor: appearance.theme.accent))
         }.defaultSize(width: 1120, height: 740)
             .commands {
-                CommandGroup(replacing: .appInfo) { Button(A("About nameflow")) { showNameflowAbout() } }
-                CommandGroup(after: .appInfo) {
-                    Button(U("Check for Updates…")) {
-                        updater.check {
-                            model.commitEditing()
-                            return model.pendingCount > 0 || model.busy || model.loadingDrop
-                        }
-                    }.disabled(updater.busy || model.busy)
+                CommandGroup(replacing: .appInfo) {
+                    Button(A("About nameflow")) { showNameflowAbout() }
+                    Button(U("Check for Updates…")) { checkForUpdates() }
+                        .disabled(updater.busy || model.busy)
                 }
                 CommandGroup(replacing: .undoRedo) {
                     Button(L("편집 되돌리기")) { model.undo() }.keyboardShortcut("z").disabled(!model.canUndoDraft || model.busy)
@@ -35,7 +32,17 @@ struct NameFlowApp: App {
                     Button(L("파일 이름 저장")) { model.save() }.keyboardShortcut("s").disabled(!model.canSave)
                 }
             }
-        Settings { AppearanceSettings().environmentObject(appearance) }
+        Settings {
+            AppearanceSettings()
+                .environmentObject(appearance)
+                .background(SettingsCloseShortcut())
+        }
+    }
+    private func checkForUpdates() {
+        updater.check {
+            model.commitEditing()
+            return model.pendingCount > 0 || model.busy || model.loadingDrop
+        }
     }
 }
 private struct WorkspaceTransfer: @unchecked Sendable { let workspace: RenameWorkspace }
@@ -165,6 +172,7 @@ final class WorkspaceModel: ObservableObject {
 
 private enum InspectorOperation: String, CaseIterable { case rename, number, affix, replace, normalize }
 struct ContentView: View {
+    @EnvironmentObject private var updater: AppUpdater
     @EnvironmentObject private var appearance: AppAppearance
     @ObservedObject var model: WorkspaceModel
     @State private var operation: InspectorOperation = .rename
@@ -197,9 +205,20 @@ struct ContentView: View {
                 HStack {
                     Text("nameflow").font(AppTypography.font(size: 22, weight: .semibold))
                     Spacer()
-                    SettingsLink { Image(systemName: "gearshape") }.buttonStyle(.plain).help(A("Settings…"))
+                    SettingsLink { Image(systemName: "gearshape").symbolRenderingMode(.monochrome) }
+                        .buttonStyle(.plain).focusEffectDisabled().help(A("Settings…")).accessibilityLabel(A("Settings…"))
                 }
-                Text(AppVersion.label).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
+                HStack {
+                    Text(AppVersion.label)
+                    Spacer()
+                    Button(U("Check for Updates…")) {
+                        updater.check {
+                            model.commitEditing()
+                            return model.pendingCount > 0 || model.busy || model.loadingDrop
+                        }
+                    }.buttonStyle(.link).disabled(updater.busy || model.busy)
+                }.font(AppTypography.font(size: 11))
+                    .foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
                 Text(L("파일 이름을 가지런하게")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
             }.padding(.bottom, 6)
             field(L("적용 범위")) {
@@ -295,7 +314,9 @@ struct ContentView: View {
                     }.width(min: 180, ideal: 270)
                     TableColumn(L("바뀔 이름")) { row in
                         HStack(spacing: 0) {
-                            InlineNameEditor(stem: row.stem, enabled: !locked && (!model.selectedScope || model.selected.contains(row.id)), onChange: { model.edit(row.id, stem: $0) }, onUndo: model.undo, onFind: { text in find = text; operation = .replace; model.selectedScope = false }, onGroupSelection: { ranges in
+                            InlineNameEditor(stem: row.stem, enabled: !locked, onActivate: {
+                                if model.selectedScope && !model.selected.contains(row.id) { model.selected = [row.id] }
+                            }, onChange: { model.edit(row.id, stem: $0) }, onUndo: model.undo, onFind: { text in find = text; operation = .replace; model.selectedScope = false }, onGroupSelection: { ranges in
                                 guard model.selected.count >= 2, model.selected.contains(row.id) else { model.error = G("기준 파일을 포함해 두 개 이상의 파일을 선택하세요."); return }
                                 groupSelection = GroupSelectionRequest(referenceName: row.newName, ids: model.selected, ranges: ranges)
                             })

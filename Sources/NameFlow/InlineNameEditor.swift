@@ -7,6 +7,7 @@ struct InlineNameEditor: NSViewRepresentable {
     @EnvironmentObject private var appearance: AppAppearance
     let stem: String
     let enabled: Bool
+    let onActivate: () -> Void
     let onChange: (String) -> Void
     let onUndo: () -> Void
     let onFind: (String) -> Void
@@ -50,14 +51,17 @@ struct InlineNameEditor: NSViewRepresentable {
         context.coordinator.parent = self
         scroll.editingEnabled = enabled
         guard let editor = scroll.documentView as? NameTextView else { return }
+        editor.onActivate = onActivate
         editor.onUndo = onUndo
         editor.onFind = onFind
         editor.onGroupSelection = onGroupSelection
         editor.onCommit = { [weak editor, weak coordinator = context.coordinator] in if let editor { coordinator?.commit(editor) } }
         editor.isEditable = enabled
         editor.isSelectable = enabled
-        editor.font = AppTypography.nsFont(size: 13)
-        editor.textColor = enabled ? appearance.theme.text : appearance.theme.secondaryText
+        let font = AppTypography.nsFont(size: 13)
+        if editor.font != font { editor.font = font }
+        let color = enabled ? appearance.theme.text : appearance.theme.secondaryText
+        if editor.textColor != color { editor.textColor = color }
         // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
         if !editor.hasMarkedText(), editor.string != stem {
             let previous = editor.selectedRanges
@@ -98,6 +102,7 @@ final class NameEditorScrollView: NSScrollView {
 }
 
 final class NameTextView: NSTextView {
+    var onActivate: (() -> Void)?
     var onUndo: (() -> Void)?
     var onFind: ((String) -> Void)?
     var onCommit: (() -> Void)?
@@ -172,6 +177,9 @@ final class NameTextView: NSTextView {
         return super.validateMenuItem(menuItem)
     }
     override func mouseDown(with event: NSEvent) {
+        guard isEditable else { return }
+        window?.makeFirstResponder(self)
+        onActivate?()
         guard event.modifierFlags.contains(.command), isEditable else { super.mouseDown(with: event); return }
         let previous = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
         guard let normal = NSEvent.mouseEvent(with: event.type, location: event.locationInWindow, modifierFlags: event.modifierFlags.subtracting(.command), timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure) else { return }

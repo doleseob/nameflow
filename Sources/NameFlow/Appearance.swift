@@ -120,8 +120,7 @@ struct AppearanceSettings: View {
                             }
                             Text(theme.detail).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
                         }.padding(12).background(Color(nsColor: appearance.theme.canvas), in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(appearance.theme == theme ? Color(nsColor: appearance.theme.accent) : Color(nsColor: appearance.theme.secondaryText).opacity(0.2), lineWidth: appearance.theme == theme ? 2 : 1))
-                    }.buttonStyle(.plain).accessibilityLabel(theme.title + ". " + theme.detail).accessibilityAddTraits(appearance.theme == theme ? .isSelected : [])
+                    }.buttonStyle(.plain).focusEffectDisabled().accessibilityLabel(theme.title + ". " + theme.detail).accessibilityAddTraits(appearance.theme == theme ? .isSelected : [])
                 }
             }
             Divider()
@@ -131,6 +130,11 @@ struct AppearanceSettings: View {
                 Button(A("Font license")) {
                     if let url = Bundle.module.url(forResource: "IBM-Plex-OFL", withExtension: "txt") { NSWorkspace.shared.open(url) }
                 }
+            }
+            HStack {
+                Spacer()
+                Button(U("Close Settings")) { NSApp.keyWindow?.close() }
+                    .keyboardShortcut("w", modifiers: .command)
             }
             Text(A("Korean and Japanese use macOS font fallback when needed.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
         }.padding(26).frame(width: 540)
@@ -148,4 +152,34 @@ func showNameflowAbout() {
         .version: AppVersion.build,
         .credits: NSAttributedString(string: A("Font: IBM Plex Sans · SIL Open Font License 1.1"), attributes: [.font: AppTypography.nsFont(size: 12)])
     ])
+}
+
+
+// Keep the shortcut local to the settings window so the workspace stays open.
+struct SettingsCloseShortcut: NSViewRepresentable {
+    func makeNSView(context: Context) -> SettingsShortcutView { SettingsShortcutView() }
+    func updateNSView(_ view: SettingsShortcutView, context: Context) {}
+    static func dismantleNSView(_ view: SettingsShortcutView, coordinator: ()) { view.stop() }
+}
+
+final class SettingsShortcutView: NSView {
+    private var monitor: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stop()
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let window = self?.window, NSApp.keyWindow === window,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers?.lowercased() == "w" else { return event }
+            window.close()
+            return nil
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
 }
