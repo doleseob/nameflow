@@ -186,6 +186,41 @@ struct ContentView: View {
     @State private var replacement = ""
     @State private var targeted = false
     @State private var groupSelection: GroupSelectionRequest?
+    @State private var referenceID: UUID?
+    @State private var referenceRanges: [Range<Int>] = []
+    @State private var selectionAnchor: UUID?
+
+    private func selectRow(_ id: UUID) {
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        let order = model.rows.map(\.id)
+        if flags.contains(.shift), let anchor = selectionAnchor,
+           let first = order.firstIndex(of: anchor), let last = order.firstIndex(of: id) {
+            let range = Set(order[min(first, last)...max(first, last)])
+            model.selected = flags.contains(.command) ? model.selected.union(range) : range
+        } else if flags.contains(.command) {
+            if !model.selected.insert(id).inserted { model.selected.remove(id) }
+            selectionAnchor = id
+        } else {
+            model.selected = [id]
+            selectionAnchor = id
+        }
+    }
+
+    private func openPositionEdit(_ row: RenameDraft, ranges: [Range<Int>]) {
+        let ids = model.scope ?? Set(model.rows.map(\.id))
+        guard !ids.isEmpty, ids.contains(row.id) else {
+            model.error = G("먼저 적용할 파일과 기준 파일을 선택하세요.")
+            return
+        }
+        groupSelection = GroupSelectionRequest(referenceName: row.newName, ids: ids, ranges: ranges,
+                                               scopeLabel: model.selectedScope ? L("선택한 파일") : L("전체 파일"))
+    }
+
+    private var canEditPositions: Bool {
+        guard let id = referenceID, !referenceRanges.isEmpty,
+              model.rows.contains(where: { $0.id == id }) else { return false }
+        return model.scope?.contains(id) ?? true
+    }
     private var locked: Bool { model.busy || model.loadingDrop }
     var body: some View {
         HStack(spacing: 0) {
@@ -242,7 +277,7 @@ struct ContentView: View {
             Text(L("작업은 현재 미리보기 이름에 차례로 쌓입니다. 확장자는 유지합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Divider()
-            Text(G("오른쪽 입력 칸에서 드래그한 뒤 입력하세요. Shift로 범위를 늘리고 ⌘로 구간을 추가합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
+            Text(G("오른쪽 이름에서 드래그하면 교체할 범위가, 클릭하면 삽입할 위치가 정해집니다. 표 위의 위치 편집을 누르세요.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
         }.padding(22).background(Color(nsColor: appearance.theme.sidebar))
     }
     @ViewBuilder private var operationControls: some View {
@@ -303,35 +338,57 @@ struct ContentView: View {
                 Button { model.moveSelected(up: false) } label: { Image(systemName: "arrow.down") }
                     .help(L("선택 파일 아래로")).disabled(model.selected.isEmpty)
                 Spacer(minLength: 4)
+                Button(G("위치 편집…"), systemImage: "text.cursor") {
+                    if let row = model.rows.first(where: { $0.id == referenceID }) {
+                        openPositionEdit(row, ranges: referenceRanges)
+                    }
+                }.disabled(!canEditPositions)
                 Button(action: model.undo) { Image(systemName: "arrow.uturn.backward") }.help(L("편집 되돌리기") + " ⌘Z").disabled(!model.canUndoDraft)
             }.controlSize(.small).padding(.horizontal, 20).padding(.vertical, 16)
             Divider()
             if model.rows.isEmpty { emptyState }
             else {
-                Table(model.rows, selection: $model.selected) {
-                    TableColumn(L("현재 이름")) { row in
-                        HStack(spacing: 7) { Image(nsImage: NSWorkspace.shared.icon(forFile: row.source.path)).resizable().frame(width: 18, height: 18); Text(row.originalName).lineLimit(1) }
-                            .foregroundStyle(Color(nsColor: appearance.theme.text))
-                            .padding(.horizontal, 5)
-                            .background(model.selected.contains(row.id) ? Color(nsColor: appearance.theme.canvas) : .clear, in: RoundedRectangle(cornerRadius: 4))
-                            .help(row.source.path)
-                    }.width(min: 180, ideal: 270)
-                    TableColumn(G("바뀔 이름 · 편집 가능")) { row in
-                        HStack(spacing: 0) {
-                            InlineNameEditor(stem: row.stem, enabled: !locked, onActivate: {
-                                if model.selectedScope && !model.selected.contains(row.id) { model.selected = [row.id] }
-                            }, onChange: { model.edit(row.id, stem: $0) }, onUndo: model.undo, onFind: { text in find = text; operation = .replace; model.selectedScope = false }, onGroupSelection: { ranges in
-                                guard model.selected.count >= 2, model.selected.contains(row.id) else { model.error = G("기준 파일을 포함해 두 개 이상의 파일을 선택하세요."); return }
-                                groupSelection = GroupSelectionRequest(referenceName: row.newName, ids: model.selected, ranges: ranges)
-                            })
-                                .id(row.id).frame(height: 27)
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color(nsColor: appearance.theme.secondaryText).opacity(0.40)).allowsHitTesting(false) }
-                            if !row.fileExtension.isEmpty { Text("." + row.fileExtension).foregroundStyle(Color(nsColor: appearance.theme.text)).padding(.horizontal, 6).background(model.selected.contains(row.id) ? Color(nsColor: appearance.theme.canvas) : .clear, in: RoundedRectangle(cornerRadius: 4)) }
-                            if row.isChanged { Image(systemName: "circle.fill").font(.system(size: 5)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).padding(.trailing, 3).accessibilityLabel(L("변경됨")) }
+                HStack(spacing: 10) {
+                    Text(L("현재 이름")).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(L("바뀔 이름")).frame(maxWidth: .infinity, alignment: .leading)
+                }.font(AppTypography.font(size: 12, weight: .semibold)).padding(.horizontal, 20).padding(.vertical, 9)
+                Divider()
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(model.rows) { row in
+                            let selected = model.selected.contains(row.id)
+                            let foreground = selected ? NSColor.white : appearance.theme.text
+                            HStack(spacing: 10) {
+                                HStack(spacing: 8) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: row.source.path)).resizable().frame(width: 18, height: 18)
+                                    Text(row.originalName).lineLimit(1).truncationMode(.middle)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 31)
+                                .contentShape(Rectangle()).onTapGesture { selectRow(row.id) }
+                                .accessibilityAddTraits(selected ? .isSelected : [])
+                                .accessibilityAction { selectRow(row.id) }
+                                .help(row.source.path)
+                                HStack(spacing: 4) {
+                                    InlineNameEditor(stem: row.stem, enabled: !locked, rowColor: foreground,
+                                                     onActivate: {}, onChange: { _ in }, onUndo: model.undo,
+                                                     onFind: { text in find = text; operation = .replace },
+                                                     onGroupSelection: { openPositionEdit(row, ranges: $0) },
+                                                     onPositionChange: { ranges in
+                                                         referenceID = row.id
+                                                         referenceRanges = ranges
+                                                     })
+                                        .id(row.id).frame(height: 28)
+                                    if !row.fileExtension.isEmpty { Text("." + row.fileExtension) }
+                                    if row.isChanged { Image(systemName: "circle.fill").font(.system(size: 5)).accessibilityLabel(L("변경됨")) }
+                                }.frame(maxWidth: .infinity)
+                            }
+                            .foregroundStyle(Color(nsColor: foreground))
+                            .padding(.horizontal, 10)
+                            .background(selected ? Color(nsColor: appearance.theme.selectionBackground) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         }
-                    }.width(min: 280, ideal: 430)
-                }.scrollContentBackground(.hidden).background(Color(nsColor: appearance.theme.canvas))
+                    }.padding(.horizontal, 10).padding(.vertical, 4)
+                }
+
             }
             Divider()
             VStack(alignment: .leading, spacing: 10) {

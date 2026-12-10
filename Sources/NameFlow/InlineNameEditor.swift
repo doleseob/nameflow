@@ -7,17 +7,18 @@ struct InlineNameEditor: NSViewRepresentable {
     @EnvironmentObject private var appearance: AppAppearance
     let stem: String
     let enabled: Bool
+    let rowColor: NSColor
     let onActivate: () -> Void
     let onChange: (String) -> Void
     let onUndo: () -> Void
     let onFind: (String) -> Void
     var onGroupSelection: (([Range<Int>]) -> Void)? = nil
+    var onPositionChange: (([Range<Int>]) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NameEditorScrollView {
         let scroll = NameEditorScrollView()
-        scroll.drawsBackground = true
-        scroll.backgroundColor = appearance.theme.canvas
+        scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
@@ -51,18 +52,17 @@ struct InlineNameEditor: NSViewRepresentable {
     private func update(_ scroll: NameEditorScrollView, context: Context) {
         context.coordinator.parent = self
         scroll.editingEnabled = enabled
-        scroll.backgroundColor = appearance.theme.canvas
         guard let editor = scroll.documentView as? NameTextView else { return }
         editor.onActivate = onActivate
         editor.onUndo = onUndo
         editor.onFind = onFind
         editor.onGroupSelection = onGroupSelection
         editor.onCommit = { [weak editor, weak coordinator = context.coordinator] in if let editor { coordinator?.commit(editor) } }
-        editor.isEditable = enabled
+        editor.isEditable = false
         editor.isSelectable = enabled
         let font = AppTypography.nsFont(size: 13)
         if editor.font != font { editor.font = font }
-        let color = enabled ? appearance.theme.text : appearance.theme.secondaryText
+        let color = rowColor
         if editor.textColor != color { editor.textColor = color }
         // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
         if !editor.hasMarkedText(), editor.string != stem {
@@ -73,6 +73,12 @@ struct InlineNameEditor: NSViewRepresentable {
         }
     }
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let editor = notification.object as? NSTextView,
+                  editor.window?.firstResponder === editor,
+                  let ranges = try? FilenameSelection.graphemeRanges(in: editor.string, utf16Ranges: editor.selectedRanges.map(\.rangeValue)) else { return }
+            parent.onPositionChange?(ranges)
+        }
         var parent: InlineNameEditor
         init(_ parent: InlineNameEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
@@ -192,10 +198,15 @@ final class NameTextView: NSTextView {
         return super.validateMenuItem(menuItem)
     }
     override func mouseDown(with event: NSEvent) {
-        guard isEditable else { return }
+        guard isSelectable else { return }
         window?.makeFirstResponder(self)
         onActivate?()
-        guard event.modifierFlags.contains(.command), isEditable else { super.mouseDown(with: event); return }
+        defer {
+            if let delegate {
+                delegate.textViewDidChangeSelection?(Notification(name: NSTextView.didChangeSelectionNotification, object: self))
+            }
+        }
+        guard event.modifierFlags.contains(.command), isSelectable else { super.mouseDown(with: event); return }
         let previous = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
         guard let normal = NSEvent.mouseEvent(with: event.type, location: event.locationInWindow, modifierFlags: event.modifierFlags.subtracting(.command), timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure) else { return }
         super.mouseDown(with: normal)

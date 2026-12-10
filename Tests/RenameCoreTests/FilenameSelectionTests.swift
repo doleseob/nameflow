@@ -41,4 +41,30 @@ final class FilenameSelectionTests: XCTestCase {
         try workspace.apply(.selection(ranges:[0..<1],replacement:" "))
         XCTAssertEqual(workspace.rows.map(\.newName),[" bcdef.png"," b.jpg"])
     }
+    func testSingleCaretInsertionAtStartMiddleAndEnd() throws {
+        XCTAssertEqual(try FilenameSelection.graphemeRanges(in:"A👨‍👩‍👧‍👦한",utf16Ranges:[NSRange(location:1,length:0)]), [1..<1])
+        XCTAssertEqual(try FilenameSelection.replacing("abc",ranges:[0..<0],with:"X"),"Xabc")
+        XCTAssertEqual(try FilenameSelection.replacing("abc",ranges:[1..<1],with:" "),"a bc")
+        XCTAssertEqual(try FilenameSelection.replacing("abc",ranges:[3..<3],with:"X"),"abcX")
+        XCTAssertEqual(try FilenameSelection.replacing("abc",ranges:[1..<1],with:""),"abc")
+        let decomposed = "한글".decomposedStringWithCanonicalMapping
+        XCTAssertEqual(Array(try FilenameSelection.replacing(decomposed,ranges:[1..<1],with:"").utf8), Array(decomposed.utf8))
+        XCTAssertThrowsError(try FilenameSelection.replacing("abc",ranges:[4..<4],with:"X"))
+        XCTAssertThrowsError(try FilenameSelection.replacing("abc",ranges:[0..<0,1..<1],with:"X"))
+    }
+    func testGroupedCaretInsertionScopeAndShortRowAtomicity() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let urls = ["abc.png","XYZ.jpg","a.png"].map { dir.appendingPathComponent($0) }
+        for url in urls { try Data().write(to:url) }
+        let workspace = RenameWorkspace(); try workspace.add(urls:urls)
+        let ids = Set(workspace.rows.prefix(2).map(\.id))
+        try workspace.apply(.selection(ranges:[2..<2],replacement:" "),to:ids)
+        XCTAssertEqual(workspace.rows.map(\.newName),["ab c.png","XY Z.jpg","a.png"])
+        XCTAssertTrue(workspace.undoDraft())
+        XCTAssertThrowsError(try workspace.apply(.selection(ranges:[2..<2],replacement:"X")))
+        XCTAssertEqual(workspace.rows.map(\.newName),urls.map(\.lastPathComponent))
+    }
+
 }

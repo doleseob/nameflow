@@ -1,1 +1,1 @@
-{"ko":"macOS가 앱을 읽기 전용 경로에서 실행하는 경우를 구분하고, Finder에서 다시 여는 방법과 릴리스 링크를 표시합니다.","en":"Detects macOS read-only app translocation and offers Finder instructions and a release download link.","ja":"macOS の読み取り専用実行を検出し、Finder で開き直す方法とリリースへのリンクを表示します。"}
+{"ko":"선택 행이 테마 색과 흰 글자로 표시됩니다. 위치 편집에서 전체 또는 선택 파일의 같은 위치를 교체하거나 문자를 삽입할 수 있습니다.","en":"Selection uses theme colors and white text. Edit positions replaces ranges or inserts text at the same position in all or selected names.","ja":"選択行をテーマ色と白文字で表示します。全体または選択した名前の同じ位置に文字を置換・挿入できます。"}
