@@ -16,3 +16,7 @@
 "Save or undo your filename drafts before installing." = "インストールの前にファイル名の変更を保存するか、元に戻してください。";
 "Update unavailable" = "アップデートを利用できません";
 "Close Settings" = "設定を閉じる";
+"macOS opened a read-only copy of nameflow" = "macOS が読み取り専用の nameflow を開きました";
+"Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP." = "nameflow を終了し、Finder でアプリケーションフォルダの外に移動してから戻してください。Finder のアプリケーションフォルダから直接開くか、最新の ZIP をダウンロードしてください。";
+"OK" = "OK";
+"Open Releases" = "リリースを開く";

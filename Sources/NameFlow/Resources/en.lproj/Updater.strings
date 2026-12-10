@@ -16,3 +16,7 @@
 "Save or undo your filename drafts before installing." = "Save or undo your filename drafts before installing.";
 "Update unavailable" = "Update unavailable";
 "Close Settings" = "Close Settings";
+"macOS opened a read-only copy of nameflow" = "macOS opened a read-only copy of nameflow";
+"Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP." = "Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP.";
+"OK" = "OK";
+"Open Releases" = "Open Releases";

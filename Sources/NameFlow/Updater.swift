@@ -223,6 +223,11 @@ final class AppUpdater: ObservableObject {
                     alert(U("You're up to date"), "")
                     return
                 }
+                let destination = Bundle.main.bundleURL
+                if destination.pathComponents.contains("AppTranslocation") {
+                    showTranslocationRecovery()
+                    return
+                }
                 let notes = update.manifest.notes[CoreLocalization.language]
                     ?? update.manifest.notes["en"] ?? ""
                 let dialog = NSAlert()
@@ -235,7 +240,6 @@ final class AppUpdater: ObservableObject {
                     alert(U("Save your work first"), U("Save or undo your filename drafts before installing."))
                     return
                 }
-                let destination = Bundle.main.bundleURL
                 let staging = try await service.stage(update, nextTo: destination)
                 do {
                     guard !hasPendingEdits() else {
@@ -272,6 +276,18 @@ final class AppUpdater: ObservableObject {
             UserDefaults.standard.removeObject(forKey: pendingKey)
             try? fm.removeItem(at: work)
             throw error
+        }
+    }
+
+    private func showTranslocationRecovery() {
+        let dialog = NSAlert()
+        dialog.messageText = U("macOS opened a read-only copy of nameflow")
+        dialog.informativeText = U("Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP.")
+        dialog.addButton(withTitle: U("OK"))
+        dialog.addButton(withTitle: U("Open Releases"))
+        if dialog.runModal() == .alertSecondButtonReturn,
+           let url = URL(string: "https://github.com/" + updateRepository + "/releases/latest") {
+            NSWorkspace.shared.open(url)
         }
     }
 
