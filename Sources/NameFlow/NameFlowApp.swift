@@ -190,7 +190,14 @@ struct ContentView: View {
     @State private var referenceRanges: [Range<Int>] = []
     @State private var selectionAnchor: UUID?
 
+    private func clearPositions() {
+        referenceID = nil
+        referenceRanges = []
+        NameTextView.clearReference()
+    }
+
     private func selectRow(_ id: UUID) {
+        clearPositions()
         let flags = NSApp.currentEvent?.modifierFlags ?? []
         let order = model.rows.map(\.id)
         if flags.contains(.shift), let anchor = selectionAnchor,
@@ -208,7 +215,7 @@ struct ContentView: View {
 
     private func openPositionEdit(_ row: RenameDraft, ranges: [Range<Int>]) {
         let ids = model.scope ?? Set(model.rows.map(\.id))
-        guard !ids.isEmpty, ids.contains(row.id) else {
+        guard !ids.isEmpty else {
             model.error = G("먼저 적용할 파일과 기준 파일을 선택하세요.")
             return
         }
@@ -219,7 +226,7 @@ struct ContentView: View {
     private var canEditPositions: Bool {
         guard let id = referenceID, !referenceRanges.isEmpty,
               model.rows.contains(where: { $0.id == id }) else { return false }
-        return model.scope?.contains(id) ?? true
+        return model.scope?.isEmpty != true
     }
     private var locked: Bool { model.busy || model.loadingDrop }
     var body: some View {
@@ -230,10 +237,13 @@ struct ContentView: View {
         }.frame(minWidth: 960, minHeight: 620)
             .background(Color(nsColor: appearance.theme.sidebar))
             .disabled(locked)
+            .onChange(of: model.rows.map(\.newName)) {
+                clearPositions()
+            }
             .onChange(of: model.rows.map(\.id)) { _, ids in
                 if let id = referenceID, !ids.contains(id) { referenceID = nil; referenceRanges = []; NameTextView.clearReference() }
             }
-            .sheet(item: $groupSelection) { request in GroupSelectionSheet(model: model, request: request) }
+            .sheet(item: $groupSelection, onDismiss: clearPositions) { request in GroupSelectionSheet(model: model, request: request) }
             .onDrop(of: [.fileURL], isTargeted: $targeted, perform: receiveDrop)
             .alert(L("작업을 완료하지 못했습니다"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button(L("확인"), role: .cancel) { model.error = nil } } message: { Text(model.error ?? "") }
     }
@@ -341,6 +351,9 @@ struct ContentView: View {
                 Button { model.moveSelected(up: false) } label: { Image(systemName: "arrow.down") }
                     .help(L("선택 파일 아래로")).disabled(model.selected.isEmpty)
                 Spacer(minLength: 4)
+                Button(L("선택 해제"), action: clearPositions)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .disabled(referenceID == nil)
                 Button(G("위치 편집…"), systemImage: "text.cursor") {
                     if let row = model.rows.first(where: { $0.id == referenceID }) {
                         openPositionEdit(row, ranges: referenceRanges)
@@ -358,7 +371,7 @@ struct ContentView: View {
                 Divider()
                 ScrollView {
                     LazyVStack(spacing: 1) {
-                        ForEach(model.rows) { row in
+                        ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
                             let selected = model.selected.contains(row.id)
                             let foreground = selected ? appearance.theme.selectionText : appearance.theme.text
                             HStack(spacing: 10) {
@@ -368,6 +381,16 @@ struct ContentView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: 31)
                                 .contentShape(Rectangle()).onTapGesture { selectRow(row.id) }
+                                .simultaneousGesture(
+                                    DragGesture(minimumDistance: 4, coordinateSpace: .named("filenameRows"))
+                                        .onChanged { drag in
+                                            clearPositions()
+                                            let last = min(model.rows.count - 1, max(0, Int(floor(drag.location.y / 32))))
+                                            guard last >= 0, model.rows.indices.contains(index) else { return }
+                                            model.selected = Set(model.rows[min(index, last)...max(index, last)].map(\.id))
+                                            selectionAnchor = row.id
+                                        }
+                                )
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                                 .accessibilityAction { selectRow(row.id) }
                                 .help(row.source.path)
@@ -381,7 +404,7 @@ struct ContentView: View {
                                                      onPositionChange: { ranges in
                                                          referenceID = row.id
                                                          referenceRanges = ranges
-                                                     }, positionRanges: (row.id == referenceID || (model.scope?.contains(row.id) ?? true)) ? referenceRanges : [],
+                                                     }, positionRanges: row.id == referenceID ? referenceRanges : [],
                                                      onDeactivate: {
                                                          if referenceID == row.id { referenceID = nil; referenceRanges = [] }
                                                      })
@@ -394,7 +417,7 @@ struct ContentView: View {
                             .padding(.horizontal, 10)
                             .background(selected ? Color(nsColor: appearance.theme.selectionBackground) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         }
-                    }.padding(.horizontal, 10).padding(.vertical, 4)
+                    }.coordinateSpace(name: "filenameRows").padding(.horizontal, 10).padding(.vertical, 4)
                 }
 
             }

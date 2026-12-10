@@ -20,6 +20,7 @@ struct InlineNameEditor: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NameEditorScrollView {
         let scroll = NameEditorScrollView()
+        scroll.contentView = FilenameClipView()
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = false
@@ -67,7 +68,7 @@ struct InlineNameEditor: NSViewRepresentable {
         if editor.font != font { editor.font = font }
         let color = rowColor
         if editor.textColor != color { editor.textColor = color }
-        editor.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: appearance.theme.canvas]
+        editor.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: rowColor]
         editor.insertionPointColor = .clear
         // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
         editor.synchronizeText(stem)
@@ -106,7 +107,23 @@ struct InlineNameEditor: NSViewRepresentable {
     }
 }
 
+final class FilenameClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var bounds = super.constrainBoundsRect(proposedBounds)
+        bounds.origin.y = 0
+        return bounds
+    }
+}
+
 final class NameEditorScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        if abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
+            nextResponder?.scrollWheel(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
+
     var editingEnabled = true
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard editingEnabled, let hit = super.hitTest(point) else { return nil }

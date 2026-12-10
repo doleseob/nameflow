@@ -34,7 +34,7 @@ private enum UpdateError: LocalizedError {
         case .response: U("GitHub could not provide the update. Try again later.")
         case .signature: U("The update signature could not be verified.")
         case .archive: U("The update package could not be verified or unpacked.")
-        case .location: U("nameflow cannot write inside its app bundle. Check Sharing & Permissions in Finder or download the latest ZIP.")
+        case .location: U("nameflow cannot replace the app in this folder. Check the folder’s Sharing & Permissions or download the latest ZIP.")
         case .unsupportedRelease: U("GitHub does not have a signed update for this build yet.")
         }
     }
@@ -137,11 +137,10 @@ private struct GitHubUpdates: Sendable {
         let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
         guard digest == update.manifest.sha256 else { throw UpdateError.signature }
         let fm = FileManager.default
-        guard fm.isWritableFile(atPath: app.path) else { throw UpdateError.location }
+        guard fm.isWritableFile(atPath: app.deletingLastPathComponent().path) else { throw UpdateError.location }
         let root: URL
         do {
-            // A sibling of Contents inside the running bundle can block a cross-directory
-            // swap in macOS. Ask Foundation for a private staging directory on the same volume.
+            // Keep the verified replacement outside the installed app and on the same volume.
             root = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
                               appropriateFor: app, create: true)
         } catch { throw UpdateError.location }

@@ -1,1 +1,1 @@
-{"ko":"파일 목록에서 선택한 문자 구간을 반전 색으로 표시합니다.","en":"Selected filename ranges now use inverted colors in the file list.","ja":"ファイル一覧の選択文字範囲を反転色で表示します。"}
+{"ko":"업데이트 시 앱 전체를 교체하도록 변경했습니다. 왼쪽 목록에서 드래그로 여러 행을 고르고, 오른쪽에는 기준 파일의 범위만 표시합니다.","en":"Updates replace the full app. Drag-select rows on the left; the right side marks only the reference file's range.","ja":"更新時にアプリ全体を置き換えます。左側で行をドラッグ選択でき、右側は基準ファイルの範囲だけを表示します。"}
