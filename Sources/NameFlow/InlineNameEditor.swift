@@ -1,13 +1,16 @@
 import AppKit
 import SwiftUI
+import RenameCore
 
 /// A native text editor keeps macOS selection, input methods and text shortcuts intact.
 struct InlineNameEditor: NSViewRepresentable {
+    @EnvironmentObject private var appearance: AppAppearance
     let stem: String
     let enabled: Bool
     let onChange: (String) -> Void
     let onUndo: () -> Void
     let onFind: (String) -> Void
+    var onGroupSelection: (([Range<Int>]) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NameEditorScrollView {
@@ -26,8 +29,8 @@ struct InlineNameEditor: NSViewRepresentable {
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.isContinuousSpellCheckingEnabled = false
         editor.drawsBackground = false
-        editor.font = .systemFont(ofSize: NSFont.systemFontSize)
-        editor.textColor = .labelColor
+        editor.font = AppTypography.nsFont(size: 13)
+        editor.textColor = appearance.theme.text
         editor.textContainerInset = NSSize(width: 0, height: 4)
         editor.isVerticallyResizable = false
         editor.isHorizontallyResizable = true
@@ -49,10 +52,12 @@ struct InlineNameEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? NameTextView else { return }
         editor.onUndo = onUndo
         editor.onFind = onFind
+        editor.onGroupSelection = onGroupSelection
         editor.onCommit = { [weak editor, weak coordinator = context.coordinator] in if let editor { coordinator?.commit(editor) } }
         editor.isEditable = enabled
         editor.isSelectable = enabled
-        editor.textColor = enabled ? .labelColor : .secondaryLabelColor
+        editor.font = AppTypography.nsFont(size: 13)
+        editor.textColor = enabled ? appearance.theme.text : appearance.theme.secondaryText
         // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
         if !editor.hasMarkedText(), editor.string != stem {
             let previous = editor.selectedRanges
@@ -96,6 +101,7 @@ final class NameTextView: NSTextView {
     var onUndo: (() -> Void)?
     var onFind: ((String) -> Void)?
     var onCommit: (() -> Void)?
+    var onGroupSelection: (([Range<Int>]) -> Void)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "z" {
             unmarkText(); onCommit?(); onUndo?(); return true
@@ -108,6 +114,34 @@ final class NameTextView: NSTextView {
         }
         super.keyDown(with: event)
     }
+    // NSTextView can expose several selected ranges. Replace all of them explicitly
+    // for ordinary typing/deletion; marked IME composition stays on the native path.
+    override func insertText(_ insertString: Any, replacementRange: NSRange) {
+        let text = (insertString as? NSAttributedString)?.string ?? (insertString as? String)
+        if replacementRange.location == NSNotFound, !hasMarkedText(), let text, replaceMultipleSelections(with: text) { return }
+        super.insertText(insertString, replacementRange: replacementRange)
+    }
+    override func deleteBackward(_ sender: Any?) {
+        if !hasMarkedText(), replaceMultipleSelections(with: "") { return }
+        super.deleteBackward(sender)
+    }
+    override func deleteForward(_ sender: Any?) {
+        if !hasMarkedText(), replaceMultipleSelections(with: "") { return }
+        super.deleteForward(sender)
+    }
+    private func replaceMultipleSelections(with replacement: String) -> Bool {
+        let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }.sorted { $0.location < $1.location }
+        guard ranges.count > 1,
+              (try? FilenameSelection.graphemeRanges(in: string, utf16Ranges: ranges)) != nil else { return false }
+        guard shouldChangeText(inRanges: ranges.map { NSValue(range: $0) }, replacementStrings: Array(repeating: replacement, count: ranges.count)) else { return true }
+        let result = NSMutableString(string: string)
+        for range in ranges.reversed() { result.replaceCharacters(in: range, with: replacement) }
+        let first = ranges[0].location
+        string = result as String
+        setSelectedRange(NSRange(location: first + (replacement as NSString).length, length: 0))
+        didChangeText()
+        return true
+    }
     override func resignFirstResponder() -> Bool {
         unmarkText(); onCommit?()
         return super.resignFirstResponder()
@@ -118,6 +152,9 @@ final class NameTextView: NSTextView {
         let item = NSMenuItem(title: L("선택 문자를 목록 전체에서 찾기"), action: #selector(useSelectedAsFind(_:)), keyEquivalent: "")
         item.target = self
         menu.addItem(item)
+        let group = NSMenuItem(title: G("선택 위치를 선택 파일에 적용…"), action: #selector(useSelectedPositions(_:)), keyEquivalent: "")
+        group.target = self
+        menu.addItem(group)
         return menu
     }
     @objc private func useSelectedAsFind(_ sender: Any?) {
@@ -125,7 +162,12 @@ final class NameTextView: NSTextView {
         unmarkText(); onCommit?()
         onFind?((string as NSString).substring(with: range))
     }
+    @objc private func useSelectedPositions(_ sender: Any?) {
+        guard !hasMarkedText(), let ranges = try? FilenameSelection.graphemeRanges(in: string, utf16Ranges: selectedRanges.map(\.rangeValue)) else { return }
+        onCommit?(); onGroupSelection?(ranges)
+    }
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(useSelectedPositions(_:)) { return onGroupSelection != nil && !hasMarkedText() && (try? FilenameSelection.graphemeRanges(in: string, utf16Ranges: selectedRanges.map(\.rangeValue))) != nil }
         if menuItem.action == #selector(useSelectedAsFind(_:)) { return selectedRanges.count == 1 && (selectedRanges.first?.rangeValue.length ?? 0) > 0 }
         return super.validateMenuItem(menuItem)
     }

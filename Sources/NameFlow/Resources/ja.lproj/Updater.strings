@@ -1,0 +1,17 @@
+"Check for Updates…" = "アップデートを確認…";
+"Sign in to GitHub CLI with gh auth login and make sure your account can read the private nameflow repository." = "GitHub CLI で gh auth login を実行し、非公開の nameflow リポジトリを読み取れることを確認してください。";
+"GitHub could not provide the update. Try again later." = "GitHub からアップデートを取得できませんでした。後でもう一度お試しください。";
+"The update signature could not be verified." = "アップデートの署名を検証できませんでした。";
+"The update package could not be verified or unpacked." = "アップデートファイルを検証または展開できませんでした。";
+"Move nameflow to a writable Applications folder, then try again." = "nameflow を書き込み可能なアプリケーションフォルダに移動して再試行してください。";
+"GitHub does not have a signed update for this build yet." = "このビルド用の署名済みアップデートはまだ GitHub にありません。";
+"nameflow was updated" = "nameflow をアップデートしました";
+"Update could not be installed" = "アップデートをインストールできませんでした";
+"The previous version is still available." = "以前のバージョンを引き続き使用できます。";
+"You're up to date" = "最新バージョンを使用しています";
+"nameflow will quit to install the update and reopen automatically." = "インストールのために nameflow を終了し、完了後に自動で再起動します。";
+"Install and restart" = "インストールして再起動";
+"Later" = "後で";
+"Save your work first" = "先に作業を保存してください";
+"Save or undo your filename drafts before installing." = "インストールの前にファイル名の変更を保存するか、元に戻してください。";
+"Update unavailable" = "アップデートを利用できません";

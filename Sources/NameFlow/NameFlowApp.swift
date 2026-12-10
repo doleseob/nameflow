@@ -6,9 +6,28 @@ import RenameCore
 @main
 struct NameFlowApp: App {
     @StateObject private var model = WorkspaceModel()
+    @StateObject private var appearance = AppAppearance()
+    @StateObject private var updater = AppUpdater()
+    init() { AppTypography.registerFonts() }
     var body: some Scene {
-        WindowGroup("nameflow") { ContentView(model: model) }.defaultSize(width: 1120, height: 740)
+        WindowGroup("nameflow") {
+            ContentView(model: model)
+                .environmentObject(appearance)
+                .onAppear { updater.showInstalledNotice() }
+                .font(AppTypography.font())
+                .preferredColorScheme(appearance.theme.colorScheme)
+                .tint(Color(nsColor: appearance.theme.accent))
+        }.defaultSize(width: 1120, height: 740)
             .commands {
+                CommandGroup(replacing: .appInfo) { Button(A("About nameflow")) { showNameflowAbout() } }
+                CommandGroup(after: .appInfo) {
+                    Button(U("Check for Updates…")) {
+                        updater.check {
+                            model.commitEditing()
+                            return model.pendingCount > 0 || model.busy || model.loadingDrop
+                        }
+                    }.disabled(updater.busy || model.busy)
+                }
                 CommandGroup(replacing: .undoRedo) {
                     Button(L("편집 되돌리기")) { model.undo() }.keyboardShortcut("z").disabled(!model.canUndoDraft || model.busy)
                 }
@@ -16,6 +35,7 @@ struct NameFlowApp: App {
                     Button(L("파일 이름 저장")) { model.save() }.keyboardShortcut("s").disabled(!model.canSave)
                 }
             }
+        Settings { AppearanceSettings().environmentObject(appearance) }
     }
 }
 private struct WorkspaceTransfer: @unchecked Sendable { let workspace: RenameWorkspace }
@@ -61,6 +81,14 @@ final class WorkspaceModel: ObservableObject {
         guard !selectedScope || !selected.isEmpty else { return }
         do { try workspace.apply(operation, to: scope); sync(); message = L("미리보기에 적용했습니다. 저장 전에는 파일이 바뀌지 않습니다.") }
         catch { self.error = error.localizedDescription }
+    }
+    func previewGroup(ranges: [Range<Int>], replacement: String, ids: Set<UUID>) throws -> [RenameDraft] {
+        try workspace.preview(.selection(ranges: ranges, replacement: replacement), to: ids)
+    }
+    func applyGroup(ranges: [Range<Int>], replacement: String, ids: Set<UUID>) -> Bool {
+        guard !busy && !loadingDrop else { return false }
+        do { try workspace.apply(.selection(ranges: ranges, replacement: replacement), to: ids); sync(); message = L("미리보기에 적용했습니다. 저장 전에는 파일이 바뀌지 않습니다."); return true }
+        catch { self.error = error.localizedDescription; return false }
     }
     func undo() {
         commitEditing()
@@ -137,6 +165,7 @@ final class WorkspaceModel: ObservableObject {
 
 private enum InspectorOperation: String, CaseIterable { case rename, number, affix, replace, normalize }
 struct ContentView: View {
+    @EnvironmentObject private var appearance: AppAppearance
     @ObservedObject var model: WorkspaceModel
     @State private var operation: InspectorOperation = .rename
     @State private var baseName = ""
@@ -148,6 +177,7 @@ struct ContentView: View {
     @State private var find = ""
     @State private var replacement = ""
     @State private var targeted = false
+    @State private var groupSelection: GroupSelectionRequest?
     private var locked: Bool { model.busy || model.loadingDrop }
     var body: some View {
         HStack(spacing: 0) {
@@ -155,16 +185,22 @@ struct ContentView: View {
             Divider()
             mainPanel
         }.frame(minWidth: 960, minHeight: 620)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color(nsColor: appearance.theme.sidebar))
             .disabled(locked)
+            .sheet(item: $groupSelection) { request in GroupSelectionSheet(model: model, request: request) }
             .onDrop(of: [.fileURL], isTargeted: $targeted, perform: receiveDrop)
             .alert(L("작업을 완료하지 못했습니다"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button(L("확인"), role: .cancel) { model.error = nil } } message: { Text(model.error ?? "") }
     }
     private var inspector: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("nameflow").font(.title2.weight(.semibold))
-                Text(L("파일 이름을 가지런하게")).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("nameflow").font(AppTypography.font(size: 22, weight: .semibold))
+                    Spacer()
+                    SettingsLink { Image(systemName: "gearshape") }.buttonStyle(.plain).help(A("Settings…"))
+                }
+                Text(AppVersion.label).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
+                Text(L("파일 이름을 가지런하게")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
             }.padding(.bottom, 6)
             field(L("적용 범위")) {
                 Picker(L("적용 범위"), selection: $model.selectedScope) {
@@ -184,11 +220,11 @@ struct ContentView: View {
             }
             operationControls
             Button(L("미리보기에 적용")) { stageOperation() }.frame(maxWidth: .infinity).disabled(model.rows.isEmpty || (model.selectedScope && model.selected.isEmpty) || !operationValid)
-            Text(L("작업은 현재 미리보기 이름에 차례로 쌓입니다. 확장자는 유지합니다.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("작업은 현재 미리보기 이름에 차례로 쌓입니다. 확장자는 유지합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Divider()
-            Text(L("이름을 직접 고치려면 오른쪽 미리보기를 클릭하세요. 파일 선택은 왼쪽 열에서 합니다.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.padding(22)
+            Text(L("이름을 직접 고치려면 오른쪽 미리보기를 클릭하세요. 파일 선택은 왼쪽 열에서 합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
+        }.padding(22).background(Color(nsColor: appearance.theme.sidebar))
     }
     @ViewBuilder private var operationControls: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -202,16 +238,16 @@ struct ContentView: View {
                     field(L("번호 자릿수")) { Picker(L("번호 자릿수"), selection: $digits) { ForEach(1...8, id: \.self) { Text("\($0)").tag($0) } }.labelsHidden() }
                 }
                 field(L("구분자")) { TextField("_", text: $separator) }
-                Text(L("현재 이름을 유지하며 번호를 붙입니다. 번호는 목록 순서대로 붙습니다.")).font(.caption).foregroundStyle(.secondary)
+                Text(L("현재 이름을 유지하며 번호를 붙입니다. 번호는 목록 순서대로 붙습니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
             case .affix:
                 positionPicker
                 field(L("추가할 문자")) { TextField(L("문자 입력"), text: $affix) }
             case .replace:
                 field(L("찾을 문자")) { TextField(L("찾을 문자 입력"), text: $find) }
                 field(L("바꿀 문자")) { TextField(L("비워 두면 삭제"), text: $replacement) }
-                Text(L("영문 대소문자를 구분합니다.")).font(.caption).foregroundStyle(.secondary)
+                Text(L("영문 대소문자를 구분합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
             case .normalize:
-                Text(L("현재 이름의 분리된 한글을 합칩니다. USB·NAS 등에서는 다시 분리될 수 있습니다.")).font(.callout).foregroundStyle(.secondary)
+                Text(L("현재 이름의 분리된 한글을 합칩니다. USB·NAS 등에서는 다시 분리될 수 있습니다.")).font(AppTypography.font(size: 12)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
             }
         }.textFieldStyle(.roundedBorder)
     }
@@ -233,7 +269,7 @@ struct ContentView: View {
         }
     }
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7) { Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary); content() }
+        VStack(alignment: .leading, spacing: 7) { Text(title).font(AppTypography.font(size: 11, weight: .medium)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)); content() }
     }
     private var mainPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -259,35 +295,39 @@ struct ContentView: View {
                     }.width(min: 180, ideal: 270)
                     TableColumn(L("바뀔 이름")) { row in
                         HStack(spacing: 0) {
-                            InlineNameEditor(stem: row.stem, enabled: !locked && (!model.selectedScope || model.selected.contains(row.id)), onChange: { model.edit(row.id, stem: $0) }, onUndo: model.undo, onFind: { text in find = text; operation = .replace; model.selectedScope = false })
+                            InlineNameEditor(stem: row.stem, enabled: !locked && (!model.selectedScope || model.selected.contains(row.id)), onChange: { model.edit(row.id, stem: $0) }, onUndo: model.undo, onFind: { text in find = text; operation = .replace; model.selectedScope = false }, onGroupSelection: { ranges in
+                                guard model.selected.count >= 2, model.selected.contains(row.id) else { model.error = G("기준 파일을 포함해 두 개 이상의 파일을 선택하세요."); return }
+                                groupSelection = GroupSelectionRequest(referenceName: row.newName, ids: model.selected, ranges: ranges)
+                            })
                                 .id(row.id).frame(height: 28)
-                            if !row.fileExtension.isEmpty { Text("." + row.fileExtension).foregroundStyle(.secondary).padding(.trailing, 5) }
-                            if row.isChanged { Image(systemName: "circle.fill").font(.system(size: 5)).foregroundStyle(.secondary).padding(.trailing, 3).accessibilityLabel(L("변경됨")) }
+                            if !row.fileExtension.isEmpty { Text("." + row.fileExtension).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).padding(.trailing, 5) }
+                            if row.isChanged { Image(systemName: "circle.fill").font(.system(size: 5)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).padding(.trailing, 3).accessibilityLabel(L("변경됨")) }
                         }
                     }.width(min: 280, ideal: 430)
-                }.background(Color(nsColor: .controlBackgroundColor))
+                }.scrollContentBackground(.hidden).background(Color(nsColor: appearance.theme.canvas))
             }
             Divider()
             VStack(alignment: .leading, spacing: 10) {
-                if let error = model.previewError { Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+                if let error = model.previewError { Label(error, systemImage: "exclamationmark.triangle").font(AppTypography.font(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(LF("%d개 파일 · 전체 %d개 변경 · 범위 내 %d개 변경", model.rows.count, model.pendingCount, model.scopedCount)).font(.caption.weight(.medium))
-                        Text(model.message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(LF("%d개 파일 · 전체 %d개 변경 · 범위 내 %d개 변경", model.rows.count, model.pendingCount, model.scopedCount)).font(AppTypography.font(size: 11, weight: .medium))
+                        Text(model.message).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
                     if locked { ProgressView().controlSize(.small) }
                     Button(L("저장 되돌리기")) { model.save(undoSaved: true) }.disabled(!model.canUndoSaved).help(L("마지막으로 저장한 실제 파일명을 되돌립니다."))
-                    Button(LF("%d개 이름 저장", model.scopedCount)) { model.save() }.buttonStyle(.borderedProminent).tint(.teal).disabled(!model.canSave)
+                    Button(LF("%d개 이름 저장", model.scopedCount)) { model.save() }.buttonStyle(.borderedProminent).tint(Color(nsColor: appearance.theme.saveAccent)).disabled(!model.canSave)
                 }
             }.padding(18)
-        }.background(targeted ? Color.accentColor.opacity(0.05) : Color(nsColor: .controlBackgroundColor))
+        }.background(targeted ? Color(nsColor: appearance.theme.accent).opacity(0.08) : Color(nsColor: appearance.theme.canvas))
+            .foregroundStyle(Color(nsColor: appearance.theme.text))
     }
     private var emptyState: some View {
         VStack(spacing: 15) {
-            Image(systemName: "doc.on.doc").font(.system(size: 42, weight: .ultraLight)).foregroundStyle(.secondary)
-            Text(L("파일을 여기에 놓으세요")).font(.title3.weight(.medium))
-            Text(L("파일이나 폴더를 드래그하거나 ‘파일 추가’를 누르세요.\n폴더에서는 바로 안에 있는 파일만 가져옵니다.")).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Image(systemName: "doc.on.doc").font(.system(size: 42, weight: .ultraLight)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
+            Text(L("파일을 여기에 놓으세요")).font(AppTypography.font(size: 18, weight: .medium))
+            Text(L("파일이나 폴더를 드래그하거나 ‘파일 추가’를 누르세요.\n폴더에서는 바로 안에 있는 파일만 가져옵니다.")).font(AppTypography.font(size: 12)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private func receiveDrop(_ providers: [NSItemProvider]) -> Bool {

@@ -1,0 +1,17 @@
+"Check for Updates…" = "Check for Updates…";
+"Sign in to GitHub CLI with gh auth login and make sure your account can read the private nameflow repository." = "Sign in to GitHub CLI with gh auth login and make sure your account can read the private nameflow repository.";
+"GitHub could not provide the update. Try again later." = "GitHub could not provide the update. Try again later.";
+"The update signature could not be verified." = "The update signature could not be verified.";
+"The update package could not be verified or unpacked." = "The update package could not be verified or unpacked.";
+"Move nameflow to a writable Applications folder, then try again." = "Move nameflow to a writable Applications folder, then try again.";
+"GitHub does not have a signed update for this build yet." = "GitHub does not have a signed update for this build yet.";
+"nameflow was updated" = "nameflow was updated";
+"Update could not be installed" = "Update could not be installed";
+"The previous version is still available." = "The previous version is still available.";
+"You're up to date" = "You're up to date";
+"nameflow will quit to install the update and reopen automatically." = "nameflow will quit to install the update and reopen automatically.";
+"Install and restart" = "Install and restart";
+"Later" = "Later";
+"Save your work first" = "Save your work first";
+"Save or undo your filename drafts before installing." = "Save or undo your filename drafts before installing.";
+"Update unavailable" = "Update unavailable";

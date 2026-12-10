@@ -5,6 +5,7 @@ public enum DraftOperation: Sendable {
     case setName(String)
     case number(position: AffixPosition, start: Int, digits: Int, separator: String)
     case replace(find: String, replacement: String)
+    case selection(ranges: [Range<Int>], replacement: String)
     case normalize
     case affix(position: AffixPosition, text: String)
 }
@@ -50,14 +51,15 @@ public final class RenameWorkspace {
         guard Array(rows[i].stem.utf8) != Array(stem.utf8) else { return }
         remember(); rows[i].stem = stem
     }
-    public func apply(_ operation: DraftOperation, to ids: Set<UUID>? = nil) throws {
+    public func preview(_ operation: DraftOperation, to ids: Set<UUID>? = nil) throws -> [RenameDraft] {
         let indices = try scopedIndices(ids)
-        guard !indices.isEmpty else { return }
+        guard !indices.isEmpty else { return rows }
         var updated = rows
         for (offset, i) in indices.enumerated() {
             let current = rows[i].stem
             let stem: String
             switch operation {
+            case .selection(let ranges, let replacement): stem = try FilenameSelection.replacing(current, ranges: ranges, with: replacement)
             case .setName(let name): stem = name.precomposedStringWithCanonicalMapping
             case .normalize: stem = current.precomposedStringWithCanonicalMapping
             case .affix(let position, let text):
@@ -76,7 +78,11 @@ public final class RenameWorkspace {
             try checkStem(stem, fileExtension: rows[i].fileExtension)
             updated[i].stem = stem
         }
-        guard indices.contains(where: { Array(updated[$0].stem.utf8) != Array(rows[$0].stem.utf8) }) else { return }
+        return updated
+    }
+    public func apply(_ operation: DraftOperation, to ids: Set<UUID>? = nil) throws {
+        let updated = try preview(operation, to: ids)
+        guard !equivalent(updated, rows) else { return }
         remember(); rows = updated
     }
     public func remove(ids: Set<UUID>) { guard rows.contains(where: { ids.contains($0.id) }) else { return }; remember(); rows.removeAll { ids.contains($0.id) } }
