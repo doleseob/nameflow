@@ -15,11 +15,11 @@ test -n "$UPDATE_KEY"
 swift build -c release -debug-info-format none --disable-sandbox --scratch-path "$BUILD_DIR" --cache-path "$CACHE_DIR" -Xswiftc -module-cache-path -Xswiftc "$MODULE_DIR"
 BIN_DIR="$(swift build -c release -debug-info-format none --disable-sandbox --scratch-path "$BUILD_DIR" --cache-path "$CACHE_DIR" --show-bin-path)"
 APP_DIR="$OUTPUT_DIR/nameflow.app"
+mkdir -p "$OUTPUT_DIR"
 APP_STAGE="$(mktemp -d "$OUTPUT_DIR/.nameflow-build.XXXXXX")"
 trap 'rm -rf "$APP_STAGE"' EXIT
 APP_DIR="$APP_STAGE/nameflow.app"
-mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$APP_DIR/Contents/Helpers"
-cp "$BIN_DIR/UpdateInstaller" "$APP_DIR/Contents/Helpers/UpdateInstaller"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/NameFlow" "$APP_DIR/Contents/MacOS/NameFlow"
 cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 RESOURCE_BUNDLE="NameFlow_NameFlow.bundle"
@@ -45,10 +45,16 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
-codesign --force --sign - "$APP_DIR/Contents/Helpers/UpdateInstaller"
-codesign --force --sign - "$APP_DIR"
+if [[ -n "${APP_SIGN_IDENTITY:-}" ]]; then
+    codesign --force --options runtime --timestamp --sign "$APP_SIGN_IDENTITY" "$APP_DIR"
+else
+    codesign --force --sign - "$APP_DIR"
+fi
+codesign --verify --strict "$APP_DIR"
 RELEASE_DIR="$OUTPUT_DIR/v$VERSION"
 mkdir -p "$RELEASE_DIR"
 ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$OUTPUT_DIR/nameflow-v$VERSION-macOS-$(uname -m).zip"
 ditto "$APP_DIR" "$RELEASE_DIR/nameflow.app"
 printf 'Built: %s\n' "$RELEASE_DIR/nameflow.app"
+
+"$PROJECT_DIR/Tools/build-package.sh" "$RELEASE_DIR/nameflow.app"

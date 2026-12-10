@@ -20,3 +20,6 @@
 "Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP." = "nameflow를 종료하세요. Finder에서 앱을 응용 프로그램 폴더 밖으로 옮겼다가 다시 넣고, Finder의 응용 프로그램 폴더에서 직접 여세요. 최신 ZIP으로 교체할 수도 있습니다.";
 "OK" = "확인";
 "Open Releases" = "릴리스 열기";
+"The downloaded installer package is invalid." = "다운로드한 설치 패키지가 올바르지 않습니다.";
+"The macOS Installer will guide you through the update. nameflow stays open until installation begins, then reopens after installation. Do not edit filenames while Installer is open." = "macOS 설치 프로그램에서 업데이트를 진행합니다. nameflow는 설치가 시작될 때 종료되고 설치 후 다시 열립니다. 설치 프로그램이 열려 있는 동안 파일 이름을 편집하지 마세요.";
+"Open Installer" = "설치 프로그램 열기";

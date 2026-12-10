@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+if [[ "${3:-/}" != "/" ]]; then
+    echo "nameflow: install only on the active system volume." >&2
+    exit 1
+fi
+APP="/Applications/nameflow.app"
+[[ -d "$APP" && ! -L "$APP" && -x "$APP/Contents/MacOS/NameFlow" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")" == "local.personal.nameflow" ]]
+/usr/bin/codesign --verify --strict "$APP"
+# Launch only in the currently logged-in desktop session; never start a root GUI app.
+GUI_USER="$(/usr/bin/stat -f '%Su' /dev/console)"
+if [[ "$GUI_USER" != "root" && "$GUI_USER" != "loginwindow" && -n "$GUI_USER" ]]; then
+    GUI_UID="$(/usr/bin/id -u "$GUI_USER")"
+    if ! /bin/launchctl asuser "$GUI_UID" /usr/bin/sudo -n -H -u "$GUI_USER" /usr/bin/open "$APP"; then
+        echo "nameflow installed successfully. Open /Applications/nameflow.app to start it." >&2
+    fi
+fi
+exit 0

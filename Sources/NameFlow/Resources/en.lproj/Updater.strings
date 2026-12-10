@@ -20,3 +20,6 @@
 "Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP." = "Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP.";
 "OK" = "OK";
 "Open Releases" = "Open Releases";
+"The downloaded installer package is invalid." = "The downloaded installer package is invalid.";
+"The macOS Installer will guide you through the update. nameflow stays open until installation begins, then reopens after installation. Do not edit filenames while Installer is open." = "The macOS Installer will guide you through the update. nameflow stays open until installation begins, then reopens after installation. Do not edit filenames while Installer is open.";
+"Open Installer" = "Open Installer";

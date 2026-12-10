@@ -4,7 +4,7 @@ nameflow는 여러 파일의 이름을 한 번에 바꾸고, 분리된 한글 �
 
 ## 설치
 
-[Releases](https://github.com/doleseob/nameflow/releases)에서 최신 macOS용 ZIP을 내려받아 압축을 풉니다. `nameflow.app`을 응용 프로그램 폴더로 옮겨 실행하세요. 첨부된 앱은 Apple Silicon과 macOS 14 이상을 대상으로 합니다.
+[Releases](https://github.com/doleseob/nameflow/releases)에서 최신 macOS용 PKG를 내려받아 설치합니다. 설치 프로그램은 응용 프로그램 폴더에 nameflow를 설치합니다. Apple Silicon과 macOS 14 이상을 지원합니다.
 
 ## 사용 방법
 
@@ -30,14 +30,14 @@ swift test
 ./build-app.sh
 ```
 
-빌드된 앱과 ZIP은 `dist/`에 생성됩니다.
+빌드 결과는 `dist/`에 생성됩니다.
 
 ## 버전과 업데이트
 
 기존 1.3은 새 버전 규칙에서 0.1.3에 해당합니다. 기능을 추가하면 가운데 숫자를 올리고 마지막 숫자를 0으로 초기화합니다. 버그 수정이나 기존 기능 개선만 있으면 마지막 숫자를 올립니다. 첫 정식 외부 배포는 1.0.0입니다. 앱의 정보와 설정에서 버전을 확인할 수 있습니다.
 
-자동 설치 기능은 0.2.0부터 제공하므로 이번 버전은 Releases에서 한 번 설치하세요. 이후 **nameflow → 업데이트 확인**에서 새 릴리스를 확인하고 설치를 승인하면 앱이 종료됐다가 다시 열립니다. 열린 미리보기 변경은 먼저 저장하거나 되돌려야 합니다.
+0.4.0부터 PKG 설치 프로그램을 사용합니다. 이전 버전에서 전환할 때는 Releases의 PKG를 한 번 실행하세요. 이후 **nameflow → 업데이트 확인**에서 설치 프로그램을 열 수 있습니다. 열린 미리보기 변경은 먼저 저장하거나 되돌려야 합니다.
 
-현재 비공개 저장소에서는 해당 저장소를 읽을 수 있는 계정으로 GitHub CLI에서 로그인해야 합니다. 공개 저장소로 전환하면 로그인 없이 확인합니다. 앱은 서명된 릴리스 자료만 설치합니다. 업데이트는 ZIP을 임시로 받아 검증한 뒤 앱 전체를 같은 위치에 교체하고 다시 실행합니다. 재실행에 실패하면 이전 앱으로 되돌립니다. macOS가 읽기 전용 경로에서 실행한 앱은 설치본을 직접 열어야 업데이트할 수 있습니다.
+비공개 저장소를 읽을 수 있는 계정으로 GitHub CLI에서 로그인해야 합니다. 앱은 서명된 배포 목록과 PKG의 SHA-256을 검증한 뒤 macOS 설치 프로그램을 엽니다. 설치 시 macOS가 관리자 인증을 요청할 수 있습니다.
 
-릴리스 시 `Tools/Version.txt`, `Tools/BuildNumber.txt`, `Tools/ReleaseNotes.json`을 갱신합니다. 빌드 후 릴리스 서명 키가 있는 맥에서 `Tools/prepare-update.sh dist/<ZIP 이름>`을 실행하고, ZIP과 생성된 JSON 및 서명을 동일 릴리스에 첨부합니다.
+릴리스 시 `Tools/Version.txt`, `Tools/BuildNumber.txt`, `Tools/ReleaseNotes.json`을 갱신합니다. 빌드 후 릴리스 서명 키가 있는 맥에서 `Tools/prepare-update.sh dist/<PKG 이름>`을 실행하고 PKG, `nameflow-package-update.json`, `nameflow-package-update.sig`를 같은 릴리스에 첨부합니다. 구버전용 ZIP을 제공할 경우 ZIP에도 같은 명령을 실행하고 생성된 `nameflow-update.json`과 `nameflow-update.sig`를 함께 첨부합니다.

@@ -26,15 +26,14 @@ private struct UpdateManifest: Codable, Sendable {
 }
 
 private enum UpdateError: LocalizedError {
-    case authentication, response, signature, archive, location, unsupportedRelease
+    case authentication, response, signature, archive, unsupportedRelease
 
     var errorDescription: String? {
         switch self {
         case .authentication: U("Sign in to GitHub CLI with gh auth login and make sure your account can read the private nameflow repository.")
         case .response: U("GitHub could not provide the update. Try again later.")
         case .signature: U("The update signature could not be verified.")
-        case .archive: U("The update package could not be verified or unpacked.")
-        case .location: U("nameflow cannot replace the app in this folder. Check the folder’s Sharing & Permissions or download the latest ZIP.")
+        case .archive: U("The downloaded installer package is invalid.")
         case .unsupportedRelease: U("GitHub does not have a signed update for this build yet.")
         }
     }
@@ -114,8 +113,8 @@ private struct GitHubUpdates: Sendable {
             response = try await request(releaseAPI, token: token)
         }
         let release = try JSONDecoder().decode(Release.self, from: response)
-        guard let json = release.assets.first(where: { $0.name == "nameflow-update.json" }),
-              let sig = release.assets.first(where: { $0.name == "nameflow-update.sig" }) else {
+        guard let json = release.assets.first(where: { $0.name == "nameflow-package-update.json" }),
+              let sig = release.assets.first(where: { $0.name == "nameflow-package-update.sig" }) else {
             throw UpdateError.unsupportedRelease
         }
         async let manifestData = asset(json, token: token)
@@ -125,59 +124,49 @@ private struct GitHubUpdates: Sendable {
               let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyData),
               key.isValidSignature(signature, for: data) else { throw UpdateError.signature }
         let manifest = try JSONDecoder().decode(UpdateManifest.self, from: data)
-        guard release.tag_name == "v" + manifest.version,
+        #if arch(arm64)
+        let architecture = "arm64"
+        #elseif arch(x86_64)
+        let architecture = "x86_64"
+        #else
+        throw UpdateError.unsupportedRelease
+        #endif
+        let expectedAsset = "nameflow-v\(manifest.version)-macOS-\(architecture).pkg"
+        guard manifest.build > 0,
+              manifest.version.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-").contains($0) }),
+              manifest.version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$"#, options: .regularExpression) != nil,
+              manifest.asset == expectedAsset,
+              manifest.asset == (manifest.asset as NSString).lastPathComponent,
+              !manifest.asset.contains("\\"),
+              manifest.sha256.range(of: #"^[A-Fa-f0-9]{64}$"#, options: .regularExpression) != nil,
+              release.tag_name == "v" + manifest.version,
               let archive = release.assets.first(where: { $0.name == manifest.asset }) else {
             throw UpdateError.unsupportedRelease
         }
         return manifest.build > build ? Available(manifest: manifest, asset: archive, authenticated: token != nil) : nil
     }
 
-    func stage(_ update: Available, nextTo app: URL) async throws -> URL {
-        let archive = try await asset(update.asset, token: update.authenticated ? token() : nil)
-        let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
-        guard digest == update.manifest.sha256 else { throw UpdateError.signature }
+    func stage(_ update: Available) async throws -> URL {
+        let package = try await asset(update.asset, token: update.authenticated ? token() : nil)
+        let digest = SHA256.hash(data: package).map { String(format: "%02x", $0) }.joined()
+        guard digest == update.manifest.sha256.lowercased() else { throw UpdateError.signature }
+        // Flat macOS installer packages are XAR archives. The signed manifest and
+        // digest authenticate the complete bytes before anything reaches Installer.
+        guard package.prefix(4) == Data("xar!".utf8) else { throw UpdateError.archive }
         let fm = FileManager.default
-        let root = app.deletingLastPathComponent()
-            .appendingPathComponent(".nameflow-update-\(UUID().uuidString)", isDirectory: true)
+        let root = fm.temporaryDirectory.appendingPathComponent("nameflow-package-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
-            // Probe real write access and stage on the destination filesystem.
-            try fm.createDirectory(at: root, withIntermediateDirectories: false,
-                                   attributes: [.posixPermissions: 0o700])
-        } catch {
-            throw NSError(domain: "NameFlow.Update", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: (UpdateError.location.errorDescription ?? "") + "\n" + error.localizedDescription
-            ])
-        }
-        do {
-            let zip = root.appendingPathComponent("update.zip")
-            try archive.write(to: zip, options: .atomic)
-            try run("/usr/bin/ditto", ["-x", "-k", zip.path, root.path])
-            try fm.removeItem(at: zip)
-            let stagedApp = root.appendingPathComponent("nameflow.app", isDirectory: true)
-            guard let bundle = Bundle(url: stagedApp),
-                  bundle.bundleIdentifier == "local.personal.nameflow",
-                  bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == String(update.manifest.build),
-                  bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == update.manifest.version else {
-                throw UpdateError.archive
-            }
-            try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedApp.path])
-            return stagedApp
+            let installer = root.appendingPathComponent(update.manifest.asset)
+            try package.write(to: installer, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: installer.path)
+            return installer
         } catch {
             try? fm.removeItem(at: root)
             throw error
         }
     }
 
-    private func run(_ executable: String, _ args: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = args
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw UpdateError.archive }
-    }
 }
 
 private final class RedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
@@ -202,20 +191,22 @@ final class AppUpdater: ObservableObject {
 
     func showInstalledNotice() {
         guard let pending = UserDefaults.standard.dictionary(forKey: pendingKey),
-              let installedBuild = pending["build"] as? String,
+              let targetText = pending["build"] as? String, let target = Int(targetText), target > 0,
+              let currentText = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              let current = Int(currentText), current >= target,
               let notes = pending["notes"] as? String else { return }
+        // Canceling Installer or reopening the old app is not a failed update.
+        // Retain the pending notice until this build or a newer build really runs.
         UserDefaults.standard.removeObject(forKey: pendingKey)
-        let status = (pending["status"] as? String).map { URL(fileURLWithPath: $0) }
-        defer {
-            if let status { try? FileManager.default.removeItem(at: status.deletingLastPathComponent()) }
+        if let path = pending["package"] as? String {
+            let package = URL(fileURLWithPath: path).standardizedFileURL
+            let parent = package.deletingLastPathComponent()
+            let temporaryRoot = FileManager.default.temporaryDirectory.standardizedFileURL.path + "/"
+            if parent.path.hasPrefix(temporaryRoot), parent.lastPathComponent.hasPrefix("nameflow-package-"), package.pathExtension == "pkg" {
+                try? FileManager.default.removeItem(at: parent)
+            }
         }
-        if installedBuild == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-            alert(U("nameflow was updated"), notes)
-        } else {
-            let detail = status.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-            alert(U("Update could not be installed"),
-                  [U("The previous version is still available."), detail].compactMap { $0 }.joined(separator: "\n"))
-        }
+        alert(U("nameflow was updated"), notes)
     }
 
     func check(hasPendingEdits: @escaping () -> Bool) {
@@ -232,31 +223,26 @@ final class AppUpdater: ObservableObject {
                     alert(U("You're up to date"), "")
                     return
                 }
-                let destination = Bundle.main.bundleURL
-                if destination.pathComponents.contains("AppTranslocation") {
-                    showTranslocationRecovery()
-                    return
-                }
                 let notes = update.manifest.notes[CoreLocalization.language]
                     ?? update.manifest.notes["en"] ?? ""
                 let dialog = NSAlert()
                 dialog.messageText = "nameflow \(update.manifest.version)"
-                dialog.informativeText = [U("nameflow will quit to install the update and reopen automatically."), notes].joined(separator: "\n\n")
-                dialog.addButton(withTitle: U("Install and restart"))
+                dialog.informativeText = [U("The macOS Installer will guide you through the update. nameflow stays open until installation begins, then reopens after installation. Do not edit filenames while Installer is open."), notes].joined(separator: "\n\n")
+                dialog.addButton(withTitle: U("Open Installer"))
                 dialog.addButton(withTitle: U("Later"))
                 guard dialog.runModal() == .alertFirstButtonReturn else { return }
                 guard !hasPendingEdits() else {
                     alert(U("Save your work first"), U("Save or undo your filename drafts before installing."))
                     return
                 }
-                let staging = try await service.stage(update, nextTo: destination)
+                let staging = try await service.stage(update)
                 do {
                     guard !hasPendingEdits() else {
                         alert(U("Save your work first"), U("Save or undo your filename drafts before installing."))
                         try? FileManager.default.removeItem(at: staging.deletingLastPathComponent())
                         return
                     }
-                    try install(staging, into: destination, build: update.manifest.build, notes: notes)
+                    try await install(staging, build: update.manifest.build, notes: notes)
                 } catch {
                     try? FileManager.default.removeItem(at: staging.deletingLastPathComponent())
                     throw error
@@ -267,38 +253,15 @@ final class AppUpdater: ObservableObject {
         }
     }
 
-    private func install(_ staging: URL, into destination: URL, build: Int, notes: String) throws {
-        let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent("nameflow-installer-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let helper = work.appendingPathComponent("UpdateInstaller")
-        do {
-            try fm.copyItem(at: destination.appendingPathComponent("Contents/Helpers/UpdateInstaller"), to: helper)
-            let process = Process()
-            process.executableURL = helper
-            process.arguments = [String(ProcessInfo.processInfo.processIdentifier), destination.path, staging.path, work.path]
-            UserDefaults.standard.set(["build": String(build), "notes": notes,
-                                       "status": work.appendingPathComponent("status").path], forKey: pendingKey)
-            UserDefaults.standard.synchronize()
-            try process.run()
-            NSApp.terminate(nil)
-        } catch {
-            UserDefaults.standard.removeObject(forKey: pendingKey)
-            try? fm.removeItem(at: work)
-            throw error
-        }
-    }
-
-    private func showTranslocationRecovery() {
-        let dialog = NSAlert()
-        dialog.messageText = U("macOS opened a read-only copy of nameflow")
-        dialog.informativeText = U("Quit nameflow, then use Finder to move the app out of Applications and back. Open it again directly from Applications in Finder. You can also download the latest ZIP.")
-        dialog.addButton(withTitle: U("OK"))
-        dialog.addButton(withTitle: U("Open Releases"))
-        if dialog.runModal() == .alertSecondButtonReturn,
-           let url = URL(string: "https://github.com/" + updateRepository + "/releases/latest") {
-            NSWorkspace.shared.open(url)
-        }
+    private func install(_ package: URL, build: Int, notes: String) async throws {
+        let installer = URL(fileURLWithPath: "/System/Library/CoreServices/Installer.app", isDirectory: true)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        // Persist before handing off: Installer may promptly run its preinstall
+        // script, which closes nameflow. The app must not terminate itself here.
+        UserDefaults.standard.set(["build": String(build), "notes": notes, "package": package.path], forKey: pendingKey)
+        UserDefaults.standard.synchronize()
+        _ = try await NSWorkspace.shared.open([package], withApplicationAt: installer, configuration: configuration)
     }
 
     private func alert(_ title: String, _ detail: String) {
