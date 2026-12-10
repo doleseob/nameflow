@@ -1,1 +1,1 @@
-{"ko":"선택 글자 대비를 수정하고 드래그 중 반복 검증과 아이콘 조회를 줄였습니다.","en":"Fixed selected-text contrast and reduced redundant validation and icon lookups during dragging.","ja":"選択文字のコントラストを修正し、ドラッグ時の重複検証とアイコン取得を減らしました。"}
+{"ko":"왼쪽 목록의 드래그 선택을 수정하고 업데이트 교체 실패 원인을 표시합니다.","en":"Fixed drag selection in the file list and added update installation error details.","ja":"ファイル一覧のドラッグ選択を修正し、アップデートのインストールエラーの詳細を表示します。"}

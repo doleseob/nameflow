@@ -198,6 +198,8 @@ struct ContentView: View {
     @State private var referenceID: UUID?
     @State private var referenceRanges: [Range<Int>] = []
     @State private var selectionAnchor: UUID?
+    @State private var dragSelectionBase = Set<UUID>()
+    @State private var dragSelectionAnchor: UUID?
 
     private func clearPositions() {
         referenceID = nil
@@ -205,9 +207,9 @@ struct ContentView: View {
         NameTextView.clearReference()
     }
 
-    private func selectRow(_ id: UUID) {
+    private func selectRow(_ id: UUID, flags explicitFlags: NSEvent.ModifierFlags? = nil) {
         clearPositions()
-        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        let flags = explicitFlags ?? NSApp.currentEvent?.modifierFlags ?? []
         let order = model.rows.map(\.id)
         if flags.contains(.shift), let anchor = selectionAnchor,
            let first = order.firstIndex(of: anchor), let last = order.firstIndex(of: id) {
@@ -389,18 +391,23 @@ struct ContentView: View {
                                     Text(row.originalName).lineLimit(1).truncationMode(.middle)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: 31)
-                                .contentShape(Rectangle()).onTapGesture { selectRow(row.id) }
-                                .simultaneousGesture(
-                                    DragGesture(minimumDistance: 4, coordinateSpace: .named("filenameRows"))
-                                        .onChanged { drag in
-                                            if referenceID != nil { clearPositions() }
-                                            let last = min(model.rows.count - 1, max(0, Int(floor(drag.location.y / 32))))
-                                            guard last >= 0, model.rows.indices.contains(index) else { return }
-                                            let ids = Set(model.rows[min(index, last)...max(index, last)].map(\.id))
-                                            if model.selected != ids { model.selected = ids }
-                                            selectionAnchor = row.id
-                                        }
-                                )
+                                .overlay {
+                                    NativeRowSelection(rowIndex: index, rowCount: model.rows.count, rowStride: 32,
+                                                       enabled: !locked, selected: selected, name: row.originalName,
+                                                       onBegin: { flags in
+                                                           model.commitEditing()
+                                                           dragSelectionBase = model.selected
+                                                           dragSelectionAnchor = flags.contains(.shift) ? (selectionAnchor ?? row.id) : row.id
+                                                           selectRow(row.id, flags: flags)
+                                                       }, onDrag: { endIndex, flags in
+                                                           let order = model.rows.map(\.id)
+                                                           guard let anchor = dragSelectionAnchor,
+                                                                 let first = order.firstIndex(of: anchor), order.indices.contains(endIndex) else { return }
+                                                           let range = Set(order[min(first, endIndex)...max(first, endIndex)])
+                                                           let next = flags.contains(.command) ? dragSelectionBase.union(range) : range
+                                                           if model.selected != next { model.selected = next }
+                                                       }, onAccessibleSelect: { selectRow(row.id, flags: []) })
+                                }
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                                 .accessibilityAction { selectRow(row.id) }
                                 .help(row.source.path)
@@ -427,7 +434,7 @@ struct ContentView: View {
                             .padding(.horizontal, 10)
                             .background(selected ? Color(nsColor: appearance.theme.selectionBackground) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         }
-                    }.coordinateSpace(name: "filenameRows").padding(.horizontal, 10).padding(.vertical, 4)
+                    }.padding(.horizontal, 10).padding(.vertical, 4)
                 }
 
             }

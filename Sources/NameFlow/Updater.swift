@@ -137,13 +137,17 @@ private struct GitHubUpdates: Sendable {
         let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
         guard digest == update.manifest.sha256 else { throw UpdateError.signature }
         let fm = FileManager.default
-        guard fm.isWritableFile(atPath: app.deletingLastPathComponent().path) else { throw UpdateError.location }
-        let root: URL
+        let root = app.deletingLastPathComponent()
+            .appendingPathComponent(".nameflow-update-\(UUID().uuidString)", isDirectory: true)
         do {
-            // Keep the verified replacement outside the installed app and on the same volume.
-            root = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                              appropriateFor: app, create: true)
-        } catch { throw UpdateError.location }
+            // Probe real write access and stage on the destination filesystem.
+            try fm.createDirectory(at: root, withIntermediateDirectories: false,
+                                   attributes: [.posixPermissions: 0o700])
+        } catch {
+            throw NSError(domain: "NameFlow.Update", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: (UpdateError.location.errorDescription ?? "") + "\n" + error.localizedDescription
+            ])
+        }
         do {
             let zip = root.appendingPathComponent("update.zip")
             try archive.write(to: zip, options: .atomic)
@@ -201,10 +205,16 @@ final class AppUpdater: ObservableObject {
               let installedBuild = pending["build"] as? String,
               let notes = pending["notes"] as? String else { return }
         UserDefaults.standard.removeObject(forKey: pendingKey)
+        let status = (pending["status"] as? String).map { URL(fileURLWithPath: $0) }
+        defer {
+            if let status { try? FileManager.default.removeItem(at: status.deletingLastPathComponent()) }
+        }
         if installedBuild == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
             alert(U("nameflow was updated"), notes)
         } else {
-            alert(U("Update could not be installed"), U("The previous version is still available."))
+            let detail = status.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            alert(U("Update could not be installed"),
+                  [U("The previous version is still available."), detail].compactMap { $0 }.joined(separator: "\n"))
         }
     }
 
@@ -267,7 +277,8 @@ final class AppUpdater: ObservableObject {
             let process = Process()
             process.executableURL = helper
             process.arguments = [String(ProcessInfo.processInfo.processIdentifier), destination.path, staging.path, work.path]
-            UserDefaults.standard.set(["build": String(build), "notes": notes], forKey: pendingKey)
+            UserDefaults.standard.set(["build": String(build), "notes": notes,
+                                       "status": work.appendingPathComponent("status").path], forKey: pendingKey)
             UserDefaults.standard.synchronize()
             try process.run()
             NSApp.terminate(nil)
