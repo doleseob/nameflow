@@ -14,6 +14,8 @@ struct InlineNameEditor: NSViewRepresentable {
     let onFind: (String) -> Void
     var onGroupSelection: (([Range<Int>]) -> Void)? = nil
     var onPositionChange: (([Range<Int>]) -> Void)? = nil
+    var positionRanges: [Range<Int>] = []
+    var onDeactivate: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NameEditorScrollView {
@@ -54,6 +56,7 @@ struct InlineNameEditor: NSViewRepresentable {
         scroll.editingEnabled = enabled
         guard let editor = scroll.documentView as? NameTextView else { return }
         editor.onActivate = onActivate
+        editor.onDeactivate = onDeactivate
         editor.onUndo = onUndo
         editor.onFind = onFind
         editor.onGroupSelection = onGroupSelection
@@ -64,6 +67,8 @@ struct InlineNameEditor: NSViewRepresentable {
         if editor.font != font { editor.font = font }
         let color = rowColor
         if editor.textColor != color { editor.textColor = color }
+        editor.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: appearance.theme.selectionText]
+        editor.insertionPointColor = .clear
         // Never interrupt a marked Hangul/Japanese composition or reset a live selection.
         if !editor.hasMarkedText(), editor.string != stem {
             let previous = editor.selectedRanges
@@ -71,10 +76,12 @@ struct InlineNameEditor: NSViewRepresentable {
             let length = (stem as NSString).length
             editor.selectedRanges = previous.map { NSValue(range: NSRange(location: min($0.rangeValue.location, length), length: min($0.rangeValue.length, max(0, length - $0.rangeValue.location)))) }
         }
+        editor.showPositions(positionRanges, background: appearance.theme.insertionHighlight, caret: appearance.theme.accent)
     }
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let editor = notification.object as? NSTextView,
+            guard let editor = notification.object as? NameTextView,
+                  !editor.suppressesPositionNotifications, NameTextView.activeReference === editor,
                   editor.window?.firstResponder === editor,
                   let ranges = try? FilenameSelection.graphemeRanges(in: editor.string, utf16Ranges: editor.selectedRanges.map(\.rangeValue)) else { return }
             parent.onPositionChange?(ranges)
@@ -123,7 +130,67 @@ final class NameEditorScrollView: NSScrollView {
 }
 
 final class NameTextView: NSTextView {
+    private(set) static weak var activeReference: NameTextView?
+    private(set) var suppressesPositionNotifications = false
+    private var visiblePositionRanges: [NSRange] = []
+    private var positionCaretColor = NSColor.controlAccentColor
+    static func clearReference() {
+        activeReference?.clearNativeReference()
+        activeReference?.onDeactivate?()
+        activeReference = nil
+    }
+    private func clearNativeReference() {
+        suppressesPositionNotifications = true
+        setSelectedRange(NSRange(location: 0, length: 0))
+        suppressesPositionNotifications = false
+        needsDisplay = true
+    }
+    private func activateReference() {
+        guard Self.activeReference !== self else { return }
+        Self.activeReference?.clearNativeReference()
+        Self.activeReference?.onDeactivate?()
+        clearNativeReference()
+        Self.activeReference = self
+        onActivate?()
+    }
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { activateReference() }
+        return accepted
+    }
+    func showPositions(_ ranges: [Range<Int>], background: NSColor, caret: NSColor) {
+        let count = string.count
+        var native: [NSRange] = []
+        for range in ranges {
+            guard range.lowerBound >= 0, range.upperBound <= count else { continue }
+            let start = string.index(string.startIndex, offsetBy: range.lowerBound)
+            let end = string.index(string.startIndex, offsetBy: range.upperBound)
+            native.append(NSRange(start..<end, in: string))
+        }
+        visiblePositionRanges = native
+        positionCaretColor = caret
+        guard let layoutManager else { return }
+        let all = NSRange(location: 0, length: (string as NSString).length)
+        if all.length > 0 {
+            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            for range in native where range.length > 0 {
+                layoutManager.addTemporaryAttribute(.backgroundColor, value: background, forCharacterRange: range)
+            }
+        }
+        needsDisplay = true
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let window, visiblePositionRanges.count == 1, let caret = visiblePositionRanges.first, caret.length == 0 else { return }
+        let screenRect = firstRect(forCharacterRange: caret, actualRange: nil)
+        guard screenRect.height > 0, screenRect.minX.isFinite, screenRect.minY.isFinite else { return }
+        let local = convert(window.convertFromScreen(screenRect), from: nil)
+        let marker = NSRect(x: local.minX, y: local.minY, width: 2, height: local.height)
+        positionCaretColor.withAlphaComponent(0.72).setFill()
+        NSBezierPath(roundedRect: marker, xRadius: 1, yRadius: 1).fill()
+    }
     var onActivate: (() -> Void)?
+    var onDeactivate: (() -> Void)?
     var onUndo: (() -> Void)?
     var onFind: ((String) -> Void)?
     var onCommit: (() -> Void)?
@@ -200,7 +267,7 @@ final class NameTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         guard isSelectable else { return }
         window?.makeFirstResponder(self)
-        onActivate?()
+        activateReference()
         defer {
             if let delegate {
                 delegate.textViewDidChangeSelection?(Notification(name: NSTextView.didChangeSelectionNotification, object: self))

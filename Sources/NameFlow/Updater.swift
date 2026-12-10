@@ -136,16 +136,16 @@ private struct GitHubUpdates: Sendable {
         let archive = try await asset(update.asset, token: update.authenticated ? token() : nil)
         let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
         guard digest == update.manifest.sha256 else { throw UpdateError.signature }
-        // Stage within the user-owned bundle, not the system Applications directory.
-        // Both Contents directories must be on the same volume for the atomic swap.
-        let root = app.appendingPathComponent(".nameflow-update-\(UUID().uuidString)", isDirectory: true)
         let fm = FileManager.default
+        guard fm.isWritableFile(atPath: app.path) else { throw UpdateError.location }
+        let root: URL
         do {
-            try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            // A sibling of Contents inside the running bundle can block a cross-directory
+            // swap in macOS. Ask Foundation for a private staging directory on the same volume.
+            root = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                              appropriateFor: app, create: true)
         } catch { throw UpdateError.location }
         do {
-            guard fm.isWritableFile(atPath: app.path),
-                  fm.isWritableFile(atPath: app.appendingPathComponent("Contents").path) else { throw UpdateError.location }
             let zip = root.appendingPathComponent("update.zip")
             try archive.write(to: zip, options: .atomic)
             try run("/usr/bin/ditto", ["-x", "-k", zip.path, root.path])

@@ -47,10 +47,8 @@ PLIST
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
 codesign --force --sign - "$APP_DIR/Contents/Helpers/UpdateInstaller"
 codesign --force --sign - "$APP_DIR"
-if [ -d "$OUTPUT_DIR/nameflow.app" ]; then
-    mv "$OUTPUT_DIR/nameflow.app" "$APP_STAGE/old.app"
-fi
-mv "$APP_DIR" "$OUTPUT_DIR/nameflow.app"
-APP_DIR="$OUTPUT_DIR/nameflow.app"
+RELEASE_DIR="$OUTPUT_DIR/v$VERSION"
+mkdir -p "$RELEASE_DIR"
 ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$OUTPUT_DIR/nameflow-v$VERSION-macOS-$(uname -m).zip"
-printf 'Built: %s\n' "$APP_DIR"
+ditto "$APP_DIR" "$RELEASE_DIR/nameflow.app"
+printf 'Built: %s\n' "$RELEASE_DIR/nameflow.app"

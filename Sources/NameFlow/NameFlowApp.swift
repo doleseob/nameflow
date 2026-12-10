@@ -230,6 +230,9 @@ struct ContentView: View {
         }.frame(minWidth: 960, minHeight: 620)
             .background(Color(nsColor: appearance.theme.sidebar))
             .disabled(locked)
+            .onChange(of: model.rows.map(\.id)) { _, ids in
+                if let id = referenceID, !ids.contains(id) { referenceID = nil; referenceRanges = []; NameTextView.clearReference() }
+            }
             .sheet(item: $groupSelection) { request in GroupSelectionSheet(model: model, request: request) }
             .onDrop(of: [.fileURL], isTargeted: $targeted, perform: receiveDrop)
             .alert(L("작업을 완료하지 못했습니다"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button(L("확인"), role: .cancel) { model.error = nil } } message: { Text(model.error ?? "") }
@@ -357,7 +360,7 @@ struct ContentView: View {
                     LazyVStack(spacing: 1) {
                         ForEach(model.rows) { row in
                             let selected = model.selected.contains(row.id)
-                            let foreground = selected ? NSColor.white : appearance.theme.text
+                            let foreground = selected ? appearance.theme.selectionText : appearance.theme.text
                             HStack(spacing: 10) {
                                 HStack(spacing: 8) {
                                     Image(nsImage: NSWorkspace.shared.icon(forFile: row.source.path)).resizable().frame(width: 18, height: 18)
@@ -370,12 +373,17 @@ struct ContentView: View {
                                 .help(row.source.path)
                                 HStack(spacing: 4) {
                                     InlineNameEditor(stem: row.stem, enabled: !locked, rowColor: foreground,
-                                                     onActivate: {}, onChange: { _ in }, onUndo: model.undo,
+                                                     onActivate: {
+                                                         if referenceID != row.id { referenceID = row.id; referenceRanges = [] }
+                                                     }, onChange: { _ in }, onUndo: model.undo,
                                                      onFind: { text in find = text; operation = .replace },
                                                      onGroupSelection: { openPositionEdit(row, ranges: $0) },
                                                      onPositionChange: { ranges in
                                                          referenceID = row.id
                                                          referenceRanges = ranges
+                                                     }, positionRanges: (row.id == referenceID || (model.scope?.contains(row.id) ?? true)) ? referenceRanges : [],
+                                                     onDeactivate: {
+                                                         if referenceID == row.id { referenceID = nil; referenceRanges = [] }
                                                      })
                                         .id(row.id).frame(height: 28)
                                     if !row.fileExtension.isEmpty { Text("." + row.fileExtension) }

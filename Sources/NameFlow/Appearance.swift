@@ -47,11 +47,24 @@ enum AppTheme: String, CaseIterable, Identifiable {
     /// The primary save keeps a dark enough fill for its white label in every theme.
     var selectionBackground: NSColor {
         switch self {
-        case .midnight: NSColor(hex: 0x245E68)
-        case .graphite: NSColor(hex: 0x5B507B)
-        default: accent
+        case .pearl: NSColor(hex: 0xDAEAF0)
+        case .paper: NSColor(hex: 0xEEE1CC)
+        case .sage: NSColor(hex: 0xDCE9DE)
+        case .midnight: NSColor(hex: 0x334853)
+        case .graphite: NSColor(hex: 0x494351)
         }
     }
+    var selectionText: NSColor { text }
+    var insertionHighlight: NSColor {
+        switch self {
+        case .pearl: NSColor(hex: 0xE0ECE5)
+        case .paper: NSColor(hex: 0xE8E5CF)
+        case .sage: NSColor(hex: 0xD4E7DD)
+        case .midnight: NSColor(hex: 0x294A48)
+        case .graphite: NSColor(hex: 0x414A45)
+        }
+    }
+    var insertionText: NSColor { text }
     var saveAccent: NSColor { isDark ? NSColor(hex: 0x13727B) : accent }
 }
 private extension NSColor {
