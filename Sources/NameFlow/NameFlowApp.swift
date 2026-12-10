@@ -379,8 +379,11 @@ struct ContentView: View {
                     Text(L("현재 이름")).frame(maxWidth: .infinity, alignment: .leading)
                     Text(L("바뀔 이름")).frame(maxWidth: .infinity, alignment: .leading)
                 }.font(AppTypography.font(size: 12, weight: .semibold)).padding(.horizontal, 20).padding(.vertical, 9)
+                    .overlay { Rectangle().fill(Color(nsColor: appearance.theme.secondaryText).opacity(0.28)).frame(width: 1).allowsHitTesting(false).accessibilityHidden(true) }
                 Divider()
+                GeometryReader { viewport in
                 ScrollView {
+                    VStack(spacing: 0) {
                     LazyVStack(spacing: 1) {
                         ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
                             let selected = model.selected.contains(row.id)
@@ -434,7 +437,30 @@ struct ContentView: View {
                             .padding(.horizontal, 10)
                             .background(selected ? Color(nsColor: appearance.theme.selectionBackground) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         }
-                    }.padding(.horizontal, 10).padding(.vertical, 4)
+                    }.padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 1)
+                    HStack(spacing: 0) {
+                        NativeRowSelection(rowIndex: model.rows.count, rowCount: model.rows.count, rowStride: 32,
+                                           blankArea: true, enabled: !locked, selected: false, name: "",
+                                           onBegin: { flags in
+                                               model.commitEditing(); clearPositions()
+                                               dragSelectionBase = model.selected
+                                               dragSelectionAnchor = flags.contains(.shift) ? (selectionAnchor ?? model.rows.last?.id) : model.rows.last?.id
+                                               if !flags.contains(.command) && !flags.contains(.shift) { model.selected.removeAll() }
+                                           }, onDrag: { endIndex, flags in
+                                               let order = model.rows.map(\.id)
+                                               guard let anchor = dragSelectionAnchor, let first = order.firstIndex(of: anchor), order.indices.contains(endIndex) else { return }
+                                               let range = Set(order[min(first, endIndex)...max(first, endIndex)])
+                                               model.selected = flags.contains(.command) ? dragSelectionBase.union(range) : range
+                                               selectionAnchor = anchor
+                                           }, onAccessibleSelect: {})
+                            .frame(maxWidth: .infinity).accessibilityHidden(true)
+                        Color.clear.frame(maxWidth: .infinity).allowsHitTesting(false)
+                    }.frame(height: max(0, viewport.size.height - CGFloat(model.rows.count * 32 + 4)))
+                    }
+                }
+                .overlay(alignment: .center) {
+                    Rectangle().fill(Color(nsColor: appearance.theme.secondaryText).opacity(0.28)).frame(width: 1).allowsHitTesting(false).accessibilityHidden(true)
+                }
                 }
 
             }

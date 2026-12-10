@@ -7,6 +7,7 @@ struct NativeRowSelection: NSViewRepresentable {
     let rowIndex: Int
     let rowCount: Int
     let rowStride: CGFloat
+    var blankArea: Bool = false
     let enabled: Bool
     let selected: Bool
     let name: String
@@ -16,7 +17,8 @@ struct NativeRowSelection: NSViewRepresentable {
 
     func makeNSView(context: Context) -> RowSelectionTrackingView { RowSelectionTrackingView() }
     func updateNSView(_ view: RowSelectionTrackingView, context: Context) {
-        view.rowIndex = rowIndex; view.rowCount = rowCount; view.rowStride = rowStride
+        view.rowIndex = rowIndex; view.rowCount = rowCount; view.rowStride = rowStride; view.blankArea = blankArea
+        view.setAccessibilityElement(!blankArea)
         view.selectionEnabled = enabled; view.onBegin = onBegin; view.onDrag = onDrag
         view.onAccessibleSelect = onAccessibleSelect
         view.setAccessibilityLabel(name)
@@ -28,6 +30,7 @@ final class RowSelectionTrackingView: NSView {
     var rowIndex = 0
     var rowCount = 0
     var rowStride: CGFloat = 32
+    var blankArea = false
     var selectionEnabled = true
     var onBegin: ((NSEvent.ModifierFlags) -> Void)?
     var onDrag: ((Int, NSEvent.ModifierFlags) -> Void)?
@@ -79,6 +82,7 @@ final class RowSelectionTrackingView: NSView {
             if let document, let origin = documentRowOrigin {
                 relativeY = (document.convert(lastPointerEvent.locationInWindow, from: nil).y - origin) * direction
             } else { relativeY = convert(lastPointerEvent.locationInWindow, from: nil).y }
+            if blankArea && relativeY >= 0 { continue }
             let index = min(rowCount - 1, max(0, rowIndex + Int(floor(relativeY / max(1, rowStride)))))
             if index != previousIndex || next.type == .leftMouseDragged {
                 onDrag?(index, flags)
