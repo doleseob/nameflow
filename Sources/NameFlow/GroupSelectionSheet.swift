@@ -53,6 +53,8 @@ func G(_ key: String) -> String {
         "넣을 문자 · 비우면 삭제": ("Replacement · leave empty to delete", "置換する文字・空欄で削除"),
         "길이가 짧거나 이름이 비게 되는 파일이 있으면 전체 작업을 적용하지 않습니다. 실제 파일은 저장할 때 바뀝니다.": ("If a filename is too short or would become empty, nothing is applied. Files change only when you save.", "名前が短すぎる、または空になるファイルがある場合、全体に適用しません。実際のファイルは保存時に変更されます。"),
         "기준 파일을 포함해 두 개 이상의 파일을 선택하세요.": ("Select at least two files, including the reference file.", "基準ファイルを含む2個以上のファイルを選択してください。"),
+        "바뀔 이름 · 편집 가능": ("New name · editable", "変更後の名前・編集可能"),
+        "오른쪽 입력 칸에서 드래그한 뒤 입력하세요. Shift로 범위를 늘리고 ⌘로 구간을 추가합니다.": ("Drag in the right-hand field and type. Use Shift to extend or ⌘ to add a range.", "右側の入力欄でドラッグして入力します。Shift で範囲を広げ、⌘ で範囲を追加します。"),
         "취소": ("Cancel", "キャンセル"), "미리보기에 적용": ("Apply to preview", "プレビューに適用")
     ]
     guard CoreLocalization.language != "ko", let value = translations[key] else { return key }

@@ -16,7 +16,8 @@ struct InlineNameEditor: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NameEditorScrollView {
         let scroll = NameEditorScrollView()
-        scroll.drawsBackground = false
+        scroll.drawsBackground = true
+        scroll.backgroundColor = appearance.theme.canvas
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
@@ -50,6 +51,7 @@ struct InlineNameEditor: NSViewRepresentable {
     private func update(_ scroll: NameEditorScrollView, context: Context) {
         context.coordinator.parent = self
         scroll.editingEnabled = enabled
+        scroll.backgroundColor = appearance.theme.canvas
         guard let editor = scroll.documentView as? NameTextView else { return }
         editor.onActivate = onActivate
         editor.onUndo = onUndo
@@ -98,7 +100,20 @@ struct InlineNameEditor: NSViewRepresentable {
 
 final class NameEditorScrollView: NSScrollView {
     var editingEnabled = true
-    override func hitTest(_ point: NSPoint) -> NSView? { editingEnabled ? super.hitTest(point) : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard editingEnabled, let hit = super.hitTest(point) else { return nil }
+        if hit === self || hit === contentView { return documentView }
+        return hit
+    }
+
+    override func layout() {
+        super.layout()
+        guard let editor = documentView as? NSTextView else { return }
+        let width = contentView.bounds.width
+        if editor.frame.width < width {
+            editor.setFrameSize(NSSize(width: width, height: editor.frame.height))
+        }
+    }
 }
 
 final class NameTextView: NSTextView {
@@ -184,7 +199,12 @@ final class NameTextView: NSTextView {
         let previous = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
         guard let normal = NSEvent.mouseEvent(with: event.type, location: event.locationInWindow, modifierFlags: event.modifierFlags.subtracting(.command), timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure) else { return }
         super.mouseDown(with: normal)
-        let next = previous + selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+        var added = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+        if added.isEmpty, !string.isEmpty {
+            let offset = min(selectedRange().location, (string as NSString).length - 1)
+            added = [(string as NSString).rangeOfComposedCharacterSequence(at: offset)]
+        }
+        let next = previous + added
         var merged: [NSRange] = []
         for range in next.sorted(by: { $0.location < $1.location }) {
             if let last = merged.last, NSMaxRange(last) >= range.location { merged[merged.count - 1] = NSUnionRange(last, range) }

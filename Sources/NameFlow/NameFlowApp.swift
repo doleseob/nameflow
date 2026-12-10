@@ -242,7 +242,7 @@ struct ContentView: View {
             Text(L("작업은 현재 미리보기 이름에 차례로 쌓입니다. 확장자는 유지합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Divider()
-            Text(L("이름을 직접 고치려면 오른쪽 미리보기를 클릭하세요. 파일 선택은 왼쪽 열에서 합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
+            Text(G("오른쪽 입력 칸에서 드래그한 뒤 입력하세요. Shift로 범위를 늘리고 ⌘로 구간을 추가합니다.")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
         }.padding(22).background(Color(nsColor: appearance.theme.sidebar))
     }
     @ViewBuilder private var operationControls: some View {
@@ -310,9 +310,13 @@ struct ContentView: View {
             else {
                 Table(model.rows, selection: $model.selected) {
                     TableColumn(L("현재 이름")) { row in
-                        HStack(spacing: 7) { Image(nsImage: NSWorkspace.shared.icon(forFile: row.source.path)).resizable().frame(width: 18, height: 18); Text(row.originalName).lineLimit(1) }.help(row.source.path)
+                        HStack(spacing: 7) { Image(nsImage: NSWorkspace.shared.icon(forFile: row.source.path)).resizable().frame(width: 18, height: 18); Text(row.originalName).lineLimit(1) }
+                            .foregroundStyle(Color(nsColor: appearance.theme.text))
+                            .padding(.horizontal, 5)
+                            .background(model.selected.contains(row.id) ? Color(nsColor: appearance.theme.canvas) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                            .help(row.source.path)
                     }.width(min: 180, ideal: 270)
-                    TableColumn(L("바뀔 이름")) { row in
+                    TableColumn(G("바뀔 이름 · 편집 가능")) { row in
                         HStack(spacing: 0) {
                             InlineNameEditor(stem: row.stem, enabled: !locked, onActivate: {
                                 if model.selectedScope && !model.selected.contains(row.id) { model.selected = [row.id] }
@@ -320,8 +324,10 @@ struct ContentView: View {
                                 guard model.selected.count >= 2, model.selected.contains(row.id) else { model.error = G("기준 파일을 포함해 두 개 이상의 파일을 선택하세요."); return }
                                 groupSelection = GroupSelectionRequest(referenceName: row.newName, ids: model.selected, ranges: ranges)
                             })
-                                .id(row.id).frame(height: 28)
-                            if !row.fileExtension.isEmpty { Text("." + row.fileExtension).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).padding(.trailing, 5) }
+                                .id(row.id).frame(height: 27)
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color(nsColor: appearance.theme.secondaryText).opacity(0.40)).allowsHitTesting(false) }
+                            if !row.fileExtension.isEmpty { Text("." + row.fileExtension).foregroundStyle(Color(nsColor: appearance.theme.text)).padding(.horizontal, 6).background(model.selected.contains(row.id) ? Color(nsColor: appearance.theme.canvas) : .clear, in: RoundedRectangle(cornerRadius: 4)) }
                             if row.isChanged { Image(systemName: "circle.fill").font(.system(size: 5)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText)).padding(.trailing, 3).accessibilityLabel(L("변경됨")) }
                         }
                     }.width(min: 280, ideal: 430)
