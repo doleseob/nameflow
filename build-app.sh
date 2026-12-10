@@ -32,8 +32,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <key>CFBundleIdentifier</key><string>local.personal.nameflow</string>
 <key>CFBundleName</key><string>nameflow</string>
 <key>CFBundleDisplayName</key><string>nameflow</string>
-<key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>CFBundleLocalizations</key><array><string>en</string><string>ja</string><string>ko</string></array>
+<key>CFBundleDevelopmentRegion</key><string>ko</string>
+<key>CFBundleLocalizations</key><array><string>ko</string></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>

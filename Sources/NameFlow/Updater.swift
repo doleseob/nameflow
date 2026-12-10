@@ -40,8 +40,7 @@ private enum UpdateError: LocalizedError {
 }
 
 func U(_ key: String) -> String {
-    let language = CoreLocalization.language
-    guard let folder = Bundle.module.url(forResource: language, withExtension: "lproj"),
+    guard let folder = Bundle.module.url(forResource: "ko", withExtension: "lproj"),
           let bundle = Bundle(url: folder) else { return key }
     return bundle.localizedString(forKey: key, value: key, table: "Updater")
 }
@@ -223,7 +222,7 @@ final class AppUpdater: ObservableObject {
                     alert(U("You're up to date"), "")
                     return
                 }
-                let notes = update.manifest.notes[CoreLocalization.language]
+                let notes = update.manifest.notes["ko"]
                     ?? update.manifest.notes["en"] ?? ""
                 let dialog = NSAlert()
                 dialog.messageText = "nameflow \(update.manifest.version)"

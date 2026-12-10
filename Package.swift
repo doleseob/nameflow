@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "NameFlow",
-    defaultLocalization: "en",
+    defaultLocalization: "ko",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "RenameCore", targets: ["RenameCore"]),

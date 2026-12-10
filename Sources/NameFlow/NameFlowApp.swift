@@ -278,7 +278,7 @@ struct ContentView: View {
                     }.buttonStyle(.link).disabled(updater.busy || model.busy)
                 }.font(AppTypography.font(size: 11))
                     .foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
-                Text(L("파일 이름을 가지런하게")).font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
+                Text("여러 파일 이름을 빠르고 쉽게").font(AppTypography.font(size: 11)).foregroundStyle(Color(nsColor: appearance.theme.secondaryText))
             }.padding(.bottom, 6)
             field(L("적용 범위")) {
                 Picker(L("적용 범위"), selection: $model.selectedScope) {

@@ -144,12 +144,12 @@ final class RenameCoreTests: XCTestCase {
         let plan = try engine.preview(urls:[a], options:RenameOptions(mode:.selection, replacement:"y", selections:[a.path:[2..<4,0..<2]]))
         XCTAssertEqual(plan[0].newName, "yy.png")
     }
-    func testCoreErrorsHaveEnglishJapaneseAndPreserveFilename() {
+    func testCoreErrorsRemainKoreanAndPreserveFilename() {
         let original = "파일을 읽을 수 없습니다: /tmp/기본 이름을 입력해 주세요..png"
-        XCTAssertEqual(CoreLocalization.message(original, language:"en"), "Cannot read file: /tmp/기본 이름을 입력해 주세요..png")
-        XCTAssertEqual(CoreLocalization.message(original, language:"ja"), "ファイルを読み込めません: /tmp/기본 이름을 입력해 주세요..png")
+        XCTAssertEqual(CoreLocalization.message(original, language:"en"), original)
+        XCTAssertEqual(CoreLocalization.message(original, language:"ja"), original)
         XCTAssertEqual(CoreLocalization.message(original, language:"ko"), original)
-        XCTAssertEqual(CoreLocalization.message("선택 범위가 겹치거나 올바르지 않습니다: abc.png", language:"en"), "Selection ranges overlap or are invalid: abc.png")
+        XCTAssertEqual(CoreLocalization.message("선택 범위가 겹치거나 올바르지 않습니다: abc.png", language:"en"), "선택 범위가 겹치거나 올바르지 않습니다: abc.png")
     }
 
     func testSelectionRejectsReplacedFileAfterPreview() throws {
